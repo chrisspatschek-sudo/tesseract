@@ -1,0 +1,1831 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tesseract – procedural folded forms</title>
+<meta name="description" content="Generator for compact, crystalline 3D forms from procedural extrusions, raymarched through signed distance fields with physically based materials. Exports PNG, JPEG, STL, OBJ, PLY and GLB.">
+<meta name="theme-color" content="#0E131B">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230E131B'/%3E%3Cpath d='M16 5l9 5v12l-9 5-9-5V10z' fill='none' stroke='%23D8A84E' stroke-width='2'/%3E%3Cpath d='M16 5v22M7 10l18 12M25 10L7 22' stroke='%23D8A84E' stroke-width='1' opacity='.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..600&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --stage:#0E131B;
+  --on-stage:#ECE7DC;
+  --on-stage-muted:rgba(236,231,220,.62);
+  --surface:rgba(247,244,237,.92);
+  --surface-solid:#F7F4ED;
+  --ink:#1A1E26;
+  --muted:#5B6371;
+  --line:rgba(26,30,38,.14);
+  --accent:#D8A84E;
+  --on-accent:#1A1E26;
+  --seg-bg:rgba(26,30,38,.06);
+  --focus:#2F6FD6;
+  color-scheme:light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --surface:rgba(17,22,30,.88); --surface-solid:#11161E; --ink:#ECE7DC; --muted:#9AA2B0;
+    --line:rgba(236,231,220,.14); --seg-bg:rgba(236,231,220,.07); --focus:#8DB4FF; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --surface:rgba(17,22,30,.88); --surface-solid:#11161E; --ink:#ECE7DC; --muted:#9AA2B0;
+  --line:rgba(236,231,220,.14); --seg-bg:rgba(236,231,220,.07); --focus:#8DB4FF; color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{
+  margin:0;height:100%;overflow:hidden;background:var(--stage);color:var(--ink);
+  font-family:"Figtree",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;
+}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--stage)}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas#c:active{cursor:grabbing}
+canvas#c:focus-visible{box-shadow:inset 0 0 0 2px var(--focus)}
+
+.mark{position:fixed;top:0;left:0;z-index:5;pointer-events:none;padding:calc(20px + env(safe-area-inset-top,0px)) 24px 0;max-width:min(460px,100%);color:var(--on-stage)}
+.mark h1{
+  margin:0;font-family:"Archivo","Helvetica Neue",Arial,sans-serif;font-weight:300;font-stretch:125%;
+  font-variation-settings:"wdth" 125;font-size:clamp(30px,5vw,46px);line-height:1;letter-spacing:.02em;
+}
+.mark p{margin:.65em 0 0;color:var(--on-stage-muted);font-size:14px;max-width:36ch}
+.conv{margin-top:14px;height:1px;width:160px;background:rgba(236,231,220,.18)}
+.conv span{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
+
+.dock{position:fixed;left:0;right:0;bottom:0;z-index:6;padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:10px;flex-wrap:wrap;pointer-events:none}
+.dock > *{pointer-events:auto}
+button,.seed{font:inherit}
+.btn{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);height:42px;padding:0 16px;border-radius:21px;font-weight:500;cursor:pointer;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+.btn:hover{filter:brightness(1.05)}
+.btn:focus-visible,.seed input:focus-visible,.seg input:focus-visible + span,input[type=range]:focus-visible,.check input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.seed{display:inline-flex;align-items:center;gap:4px;height:42px;padding:0 6px 0 14px;border-radius:21px;background:var(--surface);border:1px solid var(--line);color:var(--muted);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);font-size:14px}
+.seed input{width:6.2ch;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:600;padding:6px 4px;border-radius:6px;font-variant-numeric:tabular-nums}
+.status{color:var(--on-stage-muted);font-size:13px;margin-left:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.spacer{flex:1}
+
+.panel{position:fixed;z-index:7;display:none;right:16px;top:calc(16px + env(safe-area-inset-top,0px));width:320px;max-height:calc(100% - 100px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior:contain;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);padding:6px 18px 16px}
+.panel.open{display:block}
+fieldset{border:0;margin:0;padding:12px 0 6px;border-top:1px solid var(--line)}
+fieldset:first-child{border-top:0}
+legend{float:left;width:100%;padding:0 0 6px;font-family:"Archivo",Arial,sans-serif;font-stretch:115%;font-variation-settings:"wdth" 115;font-size:17px;font-weight:500;color:var(--ink)}
+legend + *{clear:both}
+.row{display:block;margin:10px 0 0}
+.row .lab{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--muted);margin-bottom:2px}
+.row .lab b{font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;margin:4px 0;accent-color:var(--accent);height:22px}
+.seg{display:flex;gap:4px;padding:3px;border-radius:10px;background:var(--seg-bg);margin-top:4px}
+.seg label{flex:1;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{display:block;text-align:center;padding:7px 2px;border-radius:7px;font-size:13px;color:var(--muted);cursor:pointer;white-space:nowrap}
+.seg input:checked + span{background:var(--surface-solid);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.check{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--accent);margin:0}
+.hint{font-size:13px;color:var(--muted);margin:14px 0 0}
+.btnrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.btn.small{height:34px;padding:0 14px;font-size:13px;border-radius:17px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.btn:disabled{opacity:.45;cursor:default}
+input[type=number]{width:100%;margin-top:4px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--seg-bg);color:var(--ink);font:inherit}
+.err{position:fixed;inset:0;display:grid;place-items:center;padding:32px;color:var(--on-stage);text-align:center;z-index:20}
+.err p{max-width:36ch}
+.err[hidden]{display:none}
+@media (max-width:759px){
+  .mark{padding-left:18px;padding-right:18px}
+  .mark p{font-size:13px}
+  .panel{left:0;right:0;top:auto;width:auto;bottom:calc(68px + env(safe-area-inset-bottom,0px));max-height:52vh;border-radius:16px 16px 0 0;border-left:0;border-right:0}
+  .status{order:5;width:100%;margin:0 0 0 4px}
+}
+@media (prefers-reduced-motion: reduce){ .conv span{transition:none} }
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Rendered form. Drag or use arrow keys to orbit, scroll or pinch to zoom."></canvas>
+
+<header class="mark">
+  <h1>Tesseract</h1>
+  <p>Procedural extrusions folded into dense, ambiguous forms, raymarched through signed distance fields. Drag to orbit, scroll or pinch to zoom.</p>
+  <div class="conv" aria-hidden="true"><span id="convbar"></span></div>
+</header>
+
+<aside id="panel" class="panel" aria-label="Settings"></aside>
+
+<nav class="dock" aria-label="Controls">
+  <button id="gen" class="btn primary" type="button">New form</button>
+  <label class="seed" title="Seed of this form">Seed<input id="seed" inputmode="numeric" autocomplete="off" aria-label="Seed"></label>
+  <span id="status" class="status"></span>
+  <span class="spacer"></span>
+  <button id="toggle" class="btn" type="button" aria-expanded="false" aria-controls="panel">Settings</button>
+</nav>
+
+<div id="err" class="err" hidden><p></p></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+const VERT = `
+varying vec2 vUv;
+void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const TRACE = `
+precision highp float;
+varying vec2 vUv;
+uniform vec2  uRes;
+uniform float uFrame, uBlend, uJitter;
+uniform vec3  uCamPos, uCamTarget;
+uniform float uFov;
+uniform int   uIter;
+uniform float uSym;
+uniform vec3  uFold[6];
+uniform vec3  uFoldMask[6]; // 1 = mirror this axis, 0 = plain offset (breaks symmetry)
+uniform mat3  uRotM[6];
+uniform vec4  uPrimA[6];   // type, size1, size2, sides
+uniform vec4  uPrimB[6];   // size3, z offset, size4, material
+uniform float uObjScale;
+uniform vec4  uCrumple[4]; // fold plane: normal, offset
+uniform int   uCrumpleN;
+uniform float uCompress;
+uniform vec3  uCenter;        // centre of the solid in field space
+uniform mat3  uHullRot;       // compact envelope orientation
+uniform float uHullR;
+uniform mat3  uHoleRot;       // pore lattice
+uniform float uHoleCell, uHoles;
+uniform vec3  uPoreA, uPoreB;
+uniform vec4  uCutA[6], uCutB[6];      // per-piece fracture planes
+uniform vec4  uChipA[6], uChipB[6];    // per-piece chips (sphere scoops)
+uniform vec4  uDent[6];                // per-piece dent
+uniform float uFracS[6];               // fracture relief scale, 0 = intact
+uniform vec4  uWarp[3], uWarpF[3];     // smooth bending
+uniform float uWarpL, uWear, uSeedF;
+uniform vec3  uMetal, uPlane, uPlaneSpec, uAccent;
+uniform float uRefl, uRelief, uEnvRot, uSoft, uFill;
+uniform int   uBounces;
+
+#define PI 3.14159265
+#define TAU 6.28318531
+#define BOUND 1.5
+
+/* ---- hashes & noise ---- */
+vec2 hash22(vec2 p){
+  vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y)*p3.z); }
+float hash13(vec3 p3){ p3 = fract(p3*.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y)*p3.z); }
+vec3 hash33(vec3 p3){ p3 = fract(p3*vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yxz + 33.33); return fract((p3.xxy + p3.yxx)*p3.zyx); }
+float vnoise(vec3 p){
+  vec3 i = floor(p), f = fract(p); f = f*f*(3.0 - 2.0*f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3(1,0,0)), f.x), mix(hash13(i + vec3(0,1,0)), hash13(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0,0,1)), hash13(i + vec3(1,0,1)), f.x), mix(hash13(i + vec3(0,1,1)), hash13(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+vec3 randDir(inout vec2 s){
+  vec2 h = hash22(s); s += vec2(19.19, 7.31);
+  float z = h.x*2.0 - 1.0; float a = h.y*TAU; float r = sqrt(max(0.0, 1.0 - z*z));
+  return vec3(r*cos(a), r*sin(a), z);
+}
+vec3 rotY(vec3 d, float a){ float c = cos(a), s = sin(a); return vec3(c*d.x + s*d.z, d.y, -s*d.x + c*d.z); }
+
+/* ---- profiles & extrusions ---- */
+float sdBox(vec3 p, vec3 b){ vec3 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0); }
+float polyR(vec2 p, float n){
+  float an = PI/n;
+  float a = atan(p.y, p.x + 1e-7);
+  float b = mod(a + an, 2.0*an) - an;
+  return length(p)*cos(b);
+}
+float sdExt(float d2, float z, float h){ vec2 w = vec2(d2, abs(z) - h); return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)); }
+float sdShard(vec3 p, float r, float h, float n, float L){
+  float pr = polyR(p.xy, n); float az = abs(p.z);
+  float tip = (pr*L + r*(az - h - L)) / sqrt(L*L + r*r);
+  return max(max(pr - r, tip), az - (h + L*0.9));
+}
+float sdTerrace(vec3 p, float r, float h, float n){
+  float pr = polyR(p.xy, n); float d = 1e5;
+  for(int j = 0; j < 3; j++){ float fj = float(j); d = min(d, sdExt(pr - r*(1.0 - fj*0.3), p.z - fj*h*0.66, h*0.33)); }
+  return d;
+}
+vec2 pmodPolar(vec2 p, float n){
+  float an = TAU/n; float a = atan(p.y, p.x + 1e-7) + an*0.5;
+  a = mod(a, an) - an*0.5; return length(p)*vec2(cos(a), sin(a));
+}
+
+/* Material ids: 1 accent metal, 2 dark planes, 3 base metal, 4 patina */
+vec2 opU(vec2 a, vec2 b){ return a.x < b.x ? a : b; }
+vec2 cbox(vec3 p, vec3 b, float m){ return vec2(sdBox(p, b), m); }
+vec2 prim(vec3 q, vec4 A, vec4 B){
+  float t = A.x;
+  if(t < 0.5){                                       // block with edge rails and end frames
+    float a = A.y, L = A.z;
+    vec2 body  = cbox(q, vec3(a*0.93, a*0.93, L*0.97), B.w);
+    vec2 rails = cbox(vec3(abs(q.xy) - vec2(a*0.9), q.z), vec3(a*0.1, a*0.1, L*1.03), B.z);
+    float ends = max(sdBox(vec3(q.xy, abs(q.z) - L*0.95), vec3(a, a, a*0.05)), a*0.78 - max(abs(q.x), abs(q.y)));
+    return opU(opU(body, rails), vec2(ends, B.z));
+  }
+  if(t < 1.5){                                       // inset plate in a raised frame
+    float w = A.y, l = A.z, th = B.x, e = min(w, l)*0.09;
+    vec2 slab = vec2(sdBox(q, vec3(w - e, th, l - e)), B.w);
+    float rim = max(sdBox(q, vec3(w, th*1.7, l)), -sdBox(q, vec3(w - e, th*3.4, l - e)));
+    return opU(slab, vec2(rim, B.z));
+  }
+  if(t < 2.5) return vec2(sdExt(polyR(q.xy, A.w) - B.x, q.z, A.z), B.w);           // strut
+  if(t < 3.5) return vec2(sdTerrace(q, A.y, A.z, A.w), B.w);                        // stepped extrusion
+  if(t < 4.5) return vec2(min(sdExt(abs(polyR(q.xy, A.w) - A.y) - B.x, q.z, B.z), sdBox(q, vec3(A.y, B.x, B.z))), B.w); // ring with cross bar
+  if(t < 5.5) return cbox(q, vec3(A.y, A.y*0.85, A.z), B.w);                        // chamfered block
+  return vec2(sdShard(q, A.y, A.z, A.w, B.x), B.w);                                // shard
+}
+
+vec3 gLocal; float gLevel;
+float smax(float a, float b, float k){ float h = max(k - abs(a - b), 0.0)/k; return max(a, b) + h*h*k*0.25; }
+float fracN(vec3 q, float s){                       // ridged relief of a break; gradient stays below 0.55
+  vec3 u = q/s;
+  const vec3 D1 = vec3(0.8, 0.5, 0.33), D2 = vec3(-0.3, 0.9, 0.31), D3 = vec3(0.4, -0.2, 0.9);
+  float a = dot(u, D1), b = dot(u, D2), c = dot(u, D3);
+  float f = 0.05*(abs(sin(a*4.0 + 1.3)) + abs(sin(b*4.52 + 2.1)) + abs(sin(c*3.48 + 0.7)))/3.0;
+  f += 0.02*(abs(sin(a*9.0 + 2.6)) + abs(sin(b*10.17 + 4.2)) + abs(sin(c*7.83 + 1.4)))/3.0;
+  f += 0.007*(abs(sin(a*22.0 + 3.9)) + abs(sin(b*24.86 + 6.3)) + abs(sin(c*19.14 + 2.1)))/3.0;
+  return f*s;
+}
+float hullD(vec3 w){                                // cube cut by an octahedron: compact crystalline envelope
+  vec3 a = abs(uHullRot*w);
+  return max(max(a.x, max(a.y, a.z)) - uHullR, (a.x + a.y + a.z)*0.57735 - uHullR*1.25);
+}
+float poresD(vec3 w){                               // two interleaved lattices of box voids that never touch
+  vec3 q = uHoleRot*w; float c = uHoleCell, h = c*0.5;
+  return min(sdBox(mod(q + h, c) - h, uPoreA), sdBox(mod(q, c) - h, uPoreB));
+}
+vec2 mapC(vec3 pw){
+  float k = 1.0 - uCompress;
+  vec3 w = pw / uObjScale;
+  w.y /= k;                                          // compression along y
+  vec3 p = w + uCenter;
+  for(int i = 0; i < 3; i++) p += uWarp[i].xyz*sin(dot(p, uWarpF[i].xyz) + uWarpF[i].w);
+  for(int i = 0; i < 4; i++){                        // crumple: isometric plane folds
+    if(i >= uCrumpleN) break;
+    vec4 c = uCrumple[i];
+    float d = dot(p, c.xyz) - c.w;
+    p -= 2.0*min(d, 0.0)*c.xyz;
+  }
+  if(uSym > 1.5) p.xz = pmodPolar(p.xz, uSym);
+  vec2 res = vec2(1e5, 3.0);
+  for(int i = 0; i < 6; i++){
+    if(i >= uIter) break;
+    p = mix(p, abs(p), uFoldMask[i]) - uFold[i];
+    p = uRotM[i] * p;
+    vec3 q = p - vec3(0.0, 0.0, uPrimB[i].y);
+    vec2 d = prim(q, uPrimA[i], uPrimB[i]);
+    float fs = uFracS[i];
+    if(fs > 0.0){                                    // jagged fracture planes and conchoidal chips
+      vec4 ca = uCutA[i], cb = uCutB[i], ka = uChipA[i], kb = uChipB[i];
+      float dc0 = max(dot(q, ca.xyz) - ca.w, dot(q, cb.xyz) - cb.w);
+      float lm = min(length(q - ka.xyz) - ka.w, length(q - kb.xyz) - kb.w);
+      if(dc0/1.55 + 0.05*fs > d.x || -lm/1.55 > d.x){  // relief can only matter near a break
+        float fr = fracN(q, fs);
+        float dd = max((dc0 + fr)/1.55, -(lm + 0.6*fr)/1.55);
+        if(dd > d.x) d = vec2(dd, 5.0 + d.y*0.1);    // exposed break: raw material
+      }
+      vec4 dn = uDent[i];
+      d.x = smax(d.x, -(length(q - dn.xyz) - dn.w), max(0.3*dn.w, 1e-4));   // smooth dent
+    }
+    if(d.x < res.x){ res = d; gLocal = q; gLevel = float(i); }
+  }
+  res.x /= uWarpL;
+  float env = hullD(w);
+  if(uHoles > 0.0) env = max(env, -poresD(w));
+  res.x = max(res.x, env);
+  res.x = res.x*uObjScale*k - 0.0008;               // hairline edge radius: crisp, but edges still catch a glint
+  return res;
+}
+
+uniform int uFour;   // always 4: a uniform bound stops the compiler from inlining mapC four times
+vec3 calcNormal(vec3 p){
+  vec3 n = vec3(0.0);
+  for(int i = 0; i < 4; i++){
+    if(i >= uFour) break;
+    float fi = float(i);
+    vec3 e = 0.5773*(2.0*vec3(mod(floor((fi + 3.0)*0.5), 2.0), mod(floor(fi*0.5), 2.0), mod(fi, 2.0)) - 1.0);
+    n += e*mapC(p + e*0.0005).x;
+  }
+  return normalize(n);
+}
+vec2 sphHit(vec3 ro, vec3 rd, float r){
+  float b = dot(ro, rd); float c = dot(ro, ro) - r*r; float h = b*b - c;
+  if(h < 0.0) return vec2(-1.0);
+  h = sqrt(h); return vec2(-b - h, -b + h);
+}
+float marchC(vec3 ro, vec3 rd, float tmin, float tmax, int maxSteps, out float mat){
+  float t = tmin; mat = 0.0;
+  for(int i = 0; i < 256; i++){
+    if(i >= maxSteps) break;
+    vec2 h = mapC(ro + rd*t);
+    if(h.x < 0.00012*(1.0 + t)){ mat = h.y; return t; }
+    t += h.x*0.8;
+    if(t > tmax) break;
+  }
+  return -1.0;
+}
+float traceScene(vec3 ro, vec3 rd, int steps, out float mat){
+  vec2 s = sphHit(ro, rd, BOUND);
+  mat = 0.0;
+  if(s.y > 0.0){
+    float m; float t = marchC(ro, rd, max(s.x, 0.0), s.y, steps, m);
+    if(t > 0.0){ mat = m; return t; }
+  }
+  return -1.0;
+}
+float softShadow(vec3 ro, vec3 rd, float k){
+  vec2 s = sphHit(ro, rd, BOUND);
+  if(s.y < 0.0) return 1.0;
+  float res = 1.0; float t = max(s.x, 0.01);
+  for(int i = 0; i < 64; i++){
+    float h = mapC(ro + rd*t).x;
+    res = min(res, k*h/t);
+    t += clamp(h, 0.01, 0.25);
+    if(res < 0.002 || t > s.y) break;
+  }
+  return clamp(res, 0.0, 1.0);
+}
+float calcAO(vec3 p, vec3 n){
+  float occ = 0.0, sca = 1.0;
+  for(int i = 0; i < 5; i++){ float h = 0.02 + 0.12*float(i); occ += (h - mapC(p + n*h).x)*sca; sca *= 0.85; }
+  return clamp(1.0 - 1.4*occ, 0.0, 1.0);
+}
+
+/* ---- studio environment: analytic, with a prefiltered (blurred) lookup for glossy lobes ---- */
+float rectLight(vec3 rd, vec3 dir, vec2 size, float blur){
+  float cd = dot(rd, dir);
+  if(cd <= 0.0) return 0.0;
+  vec3 up = abs(dir.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+  vec3 u = normalize(cross(up, dir)); vec3 v = cross(dir, u);
+  float sz = 0.6 + 1.6*uSoft;                        // diffusion: larger, softer, dimmer sources
+  vec2 s = size*sz;
+  float e = 0.004 + 0.12*uSoft*uSoft + blur;
+  vec2 q = abs(vec2(dot(rd, u), dot(rd, v))/cd) - s;
+  float spread = (s.x*s.y)/((s.x + 0.5*e)*(s.y + 0.5*e));   // a blurred source spreads, not brightens
+  return (1.0 - smoothstep(-e, e, max(q.x, q.y)))*spread/(sz*sz);
+}
+float fillAmt(){ return 0.2 + 6.5*uFill*uFill; }
+vec3 env(vec3 rdw, float blur){
+  vec3 rd = rotY(rdw, uEnvRot);
+  float y = rd.y, f = fillAmt();
+  vec3 col = mix(vec3(0.006, 0.007, 0.009), vec3(0.028, 0.032, 0.042), smoothstep(-0.25 - blur, 0.9 + blur, y))*f;
+  col += vec3(0.30, 0.20, 0.12)*0.08*f*exp(-abs(y)*10.0/(1.0 + 6.0*blur))/(1.0 + 3.0*blur);
+  col += vec3(1.00, 0.96, 0.90)*5.0*rectLight(rd, normalize(vec3( 0.15, 1.0,  0.25)), vec2(0.42, 0.24), blur);
+  col += vec3(0.80, 0.90, 1.00)*3.0*rectLight(rd, normalize(vec3(-1.0,  0.28, 0.35)), vec2(0.045, 0.6), blur);
+  col += vec3(1.00, 0.80, 0.58)*2.5*rectLight(rd, normalize(vec3( 0.95, 0.18,-0.6 )), vec2(0.035, 0.55), blur);
+  col += vec3(0.35, 0.50, 1.00)*1.2*rectLight(rd, normalize(vec3(-0.3, 0.45,-1.0 )), vec2(0.5, 0.18), blur);
+  col += vec3(0.90, 0.93, 1.00)*0.30*f*rectLight(rd, normalize(vec3(-0.6, 0.12, 0.8)), vec2(0.8, 0.45), blur);   // large fill card
+  return col*uRefl;
+}
+vec3 keyDir(){ return rotY(normalize(vec3(0.15, 1.0, 0.25)), -uEnvRot); }
+
+/* diffuse light from the same studio: soft key with shadow, side strips, fill card and dome */
+vec3 diffuseLight(vec3 p, vec3 n, vec3 ng, bool shadow, float ao){
+  vec3 L0 = keyDir();
+  vec3 L1 = rotY(normalize(vec3(-1.0, 0.28, 0.35)), -uEnvRot);
+  vec3 L2 = rotY(normalize(vec3( 0.95, 0.18, -0.6)), -uEnvRot);
+  vec3 L3 = rotY(normalize(vec3(-0.6, 0.12, 0.8)), -uEnvRot);
+  float sh = shadow ? softShadow(p + ng*0.003, L0, 40.0*pow(0.075, uSoft)) : 1.0;
+  sh = mix(sh, 1.0, uFill*0.45);
+  float wr = 0.3*uSoft;                              // larger sources wrap further around the form
+  float side = mix(1.0, ao, 0.5), f = fillAmt();
+  vec3 c = vec3(1.0, 0.97, 0.92)*2.4*max((dot(n, L0) + wr)/(1.0 + wr), 0.0)*sh;
+  c += vec3(0.72, 0.84, 1.0)*0.8*max((dot(n, L1) + wr)/(1.0 + wr), 0.0)*side;
+  c += vec3(1.0, 0.78, 0.58)*0.7*max((dot(n, L2) + wr)/(1.0 + wr), 0.0)*side;
+  c += vec3(0.90, 0.93, 1.0)*0.12*f*max(dot(n, L3), 0.0)*ao;
+  c += mix(vec3(0.012, 0.012, 0.014), vec3(0.055, 0.06, 0.075), 0.5 + 0.5*n.y)*ao*f;
+  return c;
+}
+
+/* ---- microfacet BRDF (GGX, height-correlated Smith, Schlick) ---- */
+vec2 envBRDF(float NoV, float r){                   // split-sum DFG term, analytic fit
+  const vec4 c0 = vec4(-1.0, -0.0275, -0.572, 0.022);
+  const vec4 c1 = vec4( 1.0,  0.0425,  1.04,  -0.04);
+  vec4 t = r*c0 + c1;
+  float a004 = min(t.x*t.x, exp2(-9.28*NoV))*t.x + t.y;
+  return vec2(-1.04, 1.04)*a004 + t.zw;
+}
+vec3 schlick(vec3 F0, float c){ float m = 1.0 - c; float m2 = m*m; return F0 + (1.0 - F0)*m2*m2*m; }
+float lambdaS(float NoX, float a2){ return sqrt(a2 + (1.0 - a2)*NoX*NoX); }
+void basis(vec3 n, out vec3 t, out vec3 b){
+  float s = n.z >= 0.0 ? 1.0 : -1.0;
+  float a = -1.0/(s + n.z), c = n.x*n.y*a;
+  t = vec3(1.0 + s*n.x*n.x*a, s*c, -s*n.x);
+  b = vec3(c, s + n.y*n.y*a, -n.y);
+}
+vec3 sampleVNDF(vec3 Ve, float a, vec2 u){          // Heitz 2018, visible normals
+  vec3 Vh = normalize(vec3(a*Ve.x, a*Ve.y, Ve.z));
+  float l2 = Vh.x*Vh.x + Vh.y*Vh.y;
+  vec3 T1 = l2 > 0.0 ? vec3(-Vh.y, Vh.x, 0.0)/sqrt(l2) : vec3(1.0, 0.0, 0.0);
+  vec3 T2 = cross(Vh, T1);
+  float r = sqrt(u.x), ph = TAU*u.y;
+  float t1 = r*cos(ph), t2 = r*sin(ph), s = 0.5*(1.0 + Vh.z);
+  t2 = (1.0 - s)*sqrt(max(0.0, 1.0 - t1*t1)) + s*t2;
+  vec3 Nh = t1*T1 + t2*T2 + sqrt(max(0.0, 1.0 - t1*t1 - t2*t2))*Vh;
+  return normalize(vec3(a*Nh.x, a*Nh.y, max(1e-4, Nh.z)));
+}
+/* next direction and weight for a specular lobe. First frame: mirror ray + prefiltered environment
+   (noise-free while moving). Later frames: importance-sampled GGX, converging to the exact lobe. */
+vec3 specLobe(vec3 n, vec3 v, vec3 F0, float rough, inout vec2 seed, out vec3 w, out float blur){
+  float NoV = max(dot(n, v), 1e-4);
+  vec2 ab = envBRDF(NoV, rough);
+  vec3 ec = 1.0 + F0*(1.0/max(ab.x + ab.y, 0.05) - 1.0);     // multiple-scattering energy compensation
+  float a = rough*rough;
+  if(uJitter < 0.5 || a < 0.002){ w = (F0*ab.x + ab.y)*ec; blur = 1.3*a; return reflect(-v, n); }
+  vec3 t, b; basis(n, t, b);
+  vec3 He = sampleVNDF(vec3(dot(v, t), dot(v, b), NoV), a, hash22(seed)); seed += vec2(19.19, 7.31);
+  vec3 H = He.x*t + He.y*b + He.z*n;
+  vec3 L = reflect(-v, H);
+  float NoL = dot(n, L);
+  blur = 0.0;
+  if(NoL <= 0.0){ w = vec3(0.0); return L; }
+  float a2 = a*a, lv = lambdaS(NoV, a2), ll = lambdaS(NoL, a2);
+  w = schlick(F0, max(dot(v, H), 0.0))*(NoL*(NoV + lv)/(NoV*ll + NoL*lv))*ec;
+  return L;
+}
+
+/* ---- surface detail ---- */
+vec3 vnoise3(vec3 p){ return vec3(vnoise(p), vnoise(p + 17.3), vnoise(p + 31.7)) - 0.5; }
+vec3 crinkle(vec3 n, vec3 lp, float amp){            // creased, foil-like wrinkles
+  vec3 d = vnoise3(lp*45.0) + 0.5*vnoise3(lp*110.0) + 0.35*(hash33(floor(lp*22.0)) - 0.5);
+  d -= n*dot(d, n);
+  return normalize(n + amp*0.55*d);
+}
+vec3 swirl(vec3 n, vec3 lp, float amp){              // flowing brushed streaks under the lacquer
+  vec3 g = normalize(vec3(1.0, 0.7, 0.4) + 2.5*vnoise3(lp*5.0));
+  float ph = dot(lp, g)*140.0 + 9.0*vnoise(lp*9.0);
+  vec3 t = g - n*dot(g, n);
+  float k = sin(ph)*(0.5 + 0.5*vnoise(lp*22.0));
+  return normalize(n + amp*0.22*k*t);
+}
+vec3 patina(vec3 lp){
+  vec3 q = lp*14.0;
+  float n = vnoise(q)*0.6 + vnoise(q*2.7)*0.4;
+  float m = vnoise(q*0.5 + 5.0);
+  vec3 c = mix(vec3(0.05, 0.05, 0.055), vec3(0.14, 0.12, 0.10), smoothstep(0.35, 0.75, n));
+  return mix(c, vec3(0.10, 0.14, 0.13), smoothstep(0.6, 0.8, m)*0.6);
+}
+/* ---- wear, damage and finish ---- */
+float fbm3(vec3 p){ return 0.5*vnoise(p) + 0.3*vnoise(p*2.1 + 3.1) + 0.2*vnoise(p*4.3 + 7.7); }
+
+/* scratches: sparse gouges with V-groove walls, most following one wipe direction per piece */
+float scratches(vec3 lp, vec3 ng, float sd, inout vec3 n){
+  float s = 0.0; vec3 gv = vec3(0.0);
+  vec3 wipe = normalize(hash33(vec3(sd*3.1, 1.7, sd)) - 0.5);
+  for(int o = 0; o < 3; o++){
+    float c = o == 0 ? 0.13 : (o == 1 ? 0.06 : 0.028);
+    vec3 q = lp/c + sd*7.13 + float(o)*3.7;
+    vec3 id = floor(q), f = fract(q) - 0.5;
+    vec3 h = hash33(id + sd*13.1);
+    if(h.x > (0.12 + 0.75*uWear)*(o == 2 ? 1.0 : 0.75)) continue;
+    vec3 dir = normalize(mix(hash33(id + 5.3) - 0.5, wipe, 0.65));
+    vec3 r = f - (hash33(id + 9.1) - 0.5)*0.6;
+    float along = dot(r, dir);
+    vec3 perp = r - dir*along;
+    float dist = length(perp);
+    float len = 0.3 + 0.35*h.y, wd = (0.015 + 0.03*h.z)*(o == 2 ? 0.6 : 1.0);
+    float prof = (1.0 - smoothstep(0.0, wd, dist))*(1.0 - smoothstep(len*0.5, len, abs(along)))*(0.4 + 0.6*h.y);
+    if(prof > s){ s = prof; gv = perp/max(dist, 1e-5); }
+  }
+  gv -= ng*dot(gv, ng);
+  float k = s*min(1.0, uWear*1.6);
+  n = normalize(n - gv*k*0.6);                       // groove walls lean toward the scratch axis
+  return k;
+}
+/* per-piece micro finish, picked at random: brushed, bead-blasted, hammered or turned */
+vec3 microFinish(vec3 n, vec3 lp, float sd, float amp, inout float rough){
+  float k = fract(sin(sd*91.7 + 13.1)*43758.5453);
+  vec3 axis = normalize(hash33(vec3(sd, sd*1.7, 3.1)) - 0.5);
+  if(k < 0.3){
+    vec3 t = normalize(axis - n*dot(axis, n) + 1e-4), bd = cross(n, t);
+    float line = vnoise(vec3(dot(lp, bd)*900.0, dot(lp, t)*6.0, sd*9.0)) - 0.5;
+    rough += 0.06*line - 0.04;
+    return normalize(n + amp*0.14*line*bd);
+  } else if(k < 0.55){
+    rough += 0.08;
+    return normalize(n + amp*0.08*vnoise3(lp*420.0));
+  } else if(k < 0.8){
+    return crinkle(n, lp, amp);
+  }
+  vec3 c = lp - axis*dot(lp, axis);
+  float rr = length(c), ring = sin(rr*700.0 + 3.0*vnoise(lp*30.0));
+  vec3 rad = c/max(rr, 1e-5); rad -= n*dot(rad, n);
+  rough += 0.04*ring - 0.05;
+  return normalize(n + amp*0.08*ring*rad);
+}
+/* 3D cellular noise: nearest feature distance, the vector to it, its cell, and the border to the next cell */
+void voronoi(vec3 x, out float f1, out vec3 toC, out vec3 cid, out vec3 bdir, out float bd){
+  vec3 p = floor(x), f = fract(x);
+  float d1 = 8.0, d2 = 8.0; vec3 c1 = vec3(0.0), c2 = vec3(0.0); cid = p;
+  for(int k = -1; k <= 1; k++) for(int j = -1; j <= 1; j++) for(int i = -1; i <= 1; i++){
+    vec3 b = vec3(float(i), float(j), float(k));
+    vec3 r = b + 0.05 + 0.9*hash33(p + b) - f;
+    float d = dot(r, r);
+    if(d < d1){ d2 = d1; c2 = c1; d1 = d; c1 = r; cid = p + b; }
+    else if(d < d2){ d2 = d; c2 = r; }
+  }
+  f1 = sqrt(d1); toC = c1;
+  bdir = normalize(c2 - c1 + 1e-5);
+  bd = dot(0.5*(c1 + c2), bdir);                     // distance to the shared cell wall
+}
+/* corroded steel: tarnish halo, layered iron-oxide crust that cracks and flakes, pitting,
+   run-off stains; rubbed back to metal on worn edges and scratches */
+void rust(vec3 lp, vec3 pw, vec3 ng, float sd, float ao, float ew, float sc,
+          out vec3 base, out float metal, out float rough, inout vec3 n){
+  vec3 q = lp + sd*0.37;
+  float cov = fbm3(q*7.0 + 1.5*vnoise3(q*3.0)) + 0.35*(1.0 - ao) + 0.1*max(ng.y, 0.0) + 0.12*(vnoise(q*25.0) - 0.5);
+  float rustA = smoothstep(0.42, 0.52, cov);         // crevices and up-facing areas corrode first
+  float halo  = smoothstep(0.30, 0.42, cov)*(1.0 - rustA);
+  float thick = smoothstep(0.56, 0.72, cov);
+
+  float f1, bd; vec3 toC, cid, bdir;                 // scale plates
+  voronoi(q*38.0, f1, toC, cid, bdir, bd);
+  float crack = (1.0 - smoothstep(0.0, 0.07, bd))*thick;
+  float lost  = step(hash13(cid + 4.1), 0.22)*thick; // flakes that have spalled off
+  float p1, pbd; vec3 ptoC, pid, pbdir;              // pitting
+  voronoi(q*95.0 + 11.0, p1, ptoC, pid, pbdir, pbd);
+  float pr = 0.14 + 0.2*hash13(pid);
+  float pit = (1.0 - smoothstep(pr*0.55, pr, p1))*step(hash13(pid + 7.0), 0.35)*smoothstep(0.38, 0.6, cov);
+
+  // iron oxides: black-brown scale, red-brown, orange, ochre
+  float hue = fbm3(q*14.0 + 3.0) + 0.3*(hash13(cid) - 0.5);
+  vec3 c = mix(vec3(0.07, 0.033, 0.017), vec3(0.23, 0.072, 0.024), smoothstep(0.25, 0.5, hue));
+  c = mix(c, vec3(0.40, 0.155, 0.045), smoothstep(0.5, 0.7, hue));
+  c = mix(c, vec3(0.45, 0.29, 0.10), smoothstep(0.7, 0.88, hue)*0.6);
+  float grain = vnoise(q*260.0);
+  c *= 0.72 + 0.56*grain;                            // granular crust
+  c = mix(c, vec3(0.42, 0.17, 0.05), lost);          // fresh orange under-layer where flakes fell
+  c = mix(c, vec3(0.03, 0.018, 0.012), crack);       // dark cracks between plates
+  c *= 1.0 - 0.8*pit;
+
+  vec3 steel = vec3(0.46, 0.46, 0.47)*(0.9 + 0.2*vnoise(q*30.0));
+  float streak = smoothstep(0.55, 0.85, vnoise(vec3(pw.x*40.0, pw.y*2.5, pw.z*40.0)))*smoothstep(0.25, 0.5, cov);
+  vec3 mc = mix(steel, steel*vec3(0.42, 0.38, 0.34), halo);   // tarnished, darkened metal around the rust
+  mc = mix(mc, vec3(0.18, 0.08, 0.035), streak*0.7);          // rust run-off stains below
+
+  float bare = max(sc, ew*0.8)*(1.0 - 0.6*thick);
+  float r = rustA*(1.0 - bare);
+  base = mix(mc, c, r);
+  metal = (1.0 - r)*(1.0 - 0.7*streak);
+  rough = mix(clamp(0.32 + 0.35*halo + 0.4*streak, 0.0, 1.0), 0.93 - 0.12*grain, r);
+
+  vec3 t = (vnoise3(q*180.0) + 0.5*vnoise3(q*420.0))*r*0.55;  // crusty relief
+  t -= bdir*(1.0 - smoothstep(0.0, 0.14, bd))*thick*0.7;      // plate edges curl up
+  t += normalize(ptoC + 1e-5)*pit*0.9;                        // pit walls face the pit centre
+  t -= ng*dot(t, ng);
+  n = normalize(n + t*(0.6 + uRelief));
+}
+/* metallic-roughness description of each material, with wear, edge wear, grime and dust */
+void surface(float mat, vec3 lp, vec3 pw, vec3 ng, float sd, float ao, float edge,
+             out vec3 base, out float metal, out float rough, out float coat, out vec3 F0, out vec3 n){
+  coat = 0.0;
+  float wearAmt = min(1.0, uWear*1.5);
+  float grime = 1.0 - ao;                                         // dirt settles in recesses
+  float ew = smoothstep(0.3, 0.75, edge*(0.55 + 0.9*fbm3(lp*35.0)))*wearAmt;   // worn convex edges
+  float smudge = smoothstep(0.55, 0.8, fbm3(lp*6.0 + 2.0*vnoise3(lp*3.0)))*uWear;
+  n = ng;
+  if(mat > 4.95){                                                 // fresh fracture surface
+    float orig = floor((mat - 5.0)*10.0 + 0.5);
+    n = normalize(ng + 0.35*(hash33(floor(lp*320.0) + sd) - 0.5) + 0.15*vnoise3(lp*90.0));   // crystalline grain
+    if(abs(orig - 2.0) < 0.5){                                    // layered substrate under the dark planes
+      float ply = smoothstep(0.35, 0.5, abs(fract(lp.y*70.0 + 0.3*vnoise(lp*20.0)) - 0.5));
+      base = mix(vec3(0.42, 0.43, 0.45), vec3(0.22, 0.23, 0.25), ply); metal = 0.0; rough = 0.75;
+    } else {                                                      // raw metal, brighter than the finished face
+      vec3 tint = abs(orig - 1.0) < 0.5 ? uAccent : uMetal;
+      base = mix(vec3(0.66, 0.66, 0.64), tint, 0.35); metal = 1.0; rough = 0.42 + 0.1*vnoise(lp*60.0);
+    }
+    base *= 1.0 - 0.3*grime;
+  } else if(mat < 1.5){                                           // accent metal
+    rough = 0.2 + 0.1*(vnoise(lp*9.0) - 0.5);
+    n = microFinish(ng, lp, sd, uRelief*0.6, rough);
+    float sc = scratches(lp, ng, sd, n);
+    rough += 0.25*sc + 0.15*smudge - 0.1*ew;                      // scratches haze, edges polish
+    base = uAccent*(1.0 - 0.35*grime); metal = 1.0;
+  } else if(mat < 2.5){                                           // dark planes: tinted base under a clear coat
+    n = swirl(ng, lp, uRelief);
+    float sc = scratches(lp, ng, sd, n);
+    base = uPlane*(0.8 + 0.4*vnoise(lp*12.0))*(1.0 - 0.3*grime); metal = 0.0;
+    rough = 0.28 + 0.14*(vnoise(lp*30.0) - 0.5) + 0.3*sc + 0.15*grime;
+    coat = 1.0 - max(sc, ew);
+    F0 = uPlaneSpec*0.35;
+    if(ew > 0.5){ base = vec3(0.6, 0.6, 0.6); metal = 1.0; rough = 0.35; F0 = base; return; }   // paint chipped to bare metal
+    coat = max(0.0, coat - 0.8*smudge*step(0.5, coat));            // fingerprints dull the coat
+    return;
+  } else if(mat < 3.5){                                           // base metal
+    rough = 0.3 + 0.1*(vnoise(lp*6.0) - 0.5) + 0.05*(vnoise(lp*40.0) - 0.5);
+    n = microFinish(ng, lp, sd, uRelief, rough);
+    float sc = scratches(lp, ng, sd, n);
+    rough = rough - 0.22*sc - 0.18*ew + 0.25*grime;               // burnished scratches and edges, dull grime
+    base = min(uMetal*(1.15 + 0.1*ew), vec3(1.0))*(1.0 - 0.4*grime); metal = 1.0;
+  } else {                                                        // corroded steel
+    n = ng;
+    float sc = scratches(lp, ng, sd, n);
+    rust(lp, pw, ng, sd, ao, ew, sc, base, metal, rough, n);
+    base *= 1.0 - 0.25*grime;
+  }
+  float dust = smoothstep(0.35, 0.9, ng.y)*smoothstep(0.45, 0.75, fbm3(lp*25.0))*uWear*0.5;   // settles on upward faces
+  base = mix(base, vec3(0.30, 0.28, 0.25), dust); metal *= 1.0 - dust; rough = mix(rough, 0.95, dust);
+  rough = clamp(rough, 0.04, 1.0);
+  F0 = mix(vec3(0.04), base, metal);
+}
+float edgeMask(vec3 p, vec3 n){                                   // convex edges: inner offset point sits near another face
+  const float e = 0.012;
+  return clamp((mapC(p - n*e).x + e)/e*1.6, 0.0, 1.0);
+}
+
+vec3 render(vec3 ro, vec3 rd, inout vec2 seed){
+  vec3 col = vec3(0.0), thr = vec3(1.0);
+  float blur = 0.0, lastAO = 1.0;
+  for(int b = 0; b < 5; b++){
+    if(b >= uBounces) break;
+    float mat;
+    float t = traceScene(ro, rd, b == 0 ? 240 : 120, mat);
+    if(t < 0.0){
+      col += thr*(b == 0 ? vec3(0.0025, 0.0028, 0.0035) : env(rd, blur));   // black void behind, studio in reflections
+      return col;
+    }
+    vec3 p = ro + rd*t, v = -rd;
+    bool first = b == 0;
+    vec3 ng = calcNormal(p);
+    vec3 lp = gLocal; float lev = gLevel;
+    float ao = first ? calcAO(p, ng) : 1.0;
+    float edge = first ? edgeMask(p, ng) : 0.0;
+    vec3 base, F0, n; float metal, rough, coat;
+    surface(mat, lp, p, ng, lev*1.618 + uSeedF, ao, edge, base, metal, rough, coat, F0, n);
+    if(dot(n, v) < 0.02) n = ng;
+    float NoV = max(dot(n, v), 1e-4);
+    vec2 ab = envBRDF(NoV, rough);
+    vec3 Fs = F0*ab.x + ab.y;
+    vec3 contrib = base*(1.0 - metal)*(1.0 - Fs)*diffuseLight(p, n, ng, first, ao);
+    vec3 w, dir; float bl;
+    if(coat > 0.5){
+      float Fc = 0.04 + 0.96*pow(1.0 - max(dot(ng, v), 0.0), 5.0);
+      contrib += env(reflect(-v, n), 1.3*rough*rough)*Fs*ao;      // glossy base layer, prefiltered
+      contrib *= 1.0 - Fc;
+      dir = specLobe(ng, v, vec3(0.04), 0.05, seed, w, bl);       // clear coat carries the path
+    } else {
+      dir = specLobe(n, v, F0, rough, seed, w, bl);
+    }
+    col += thr*contrib;
+    thr *= w*mix(0.5, 1.0, ao);
+    lastAO = ao;
+    if(max(thr.x, max(thr.y, thr.z)) < 0.004) return col;
+    if(dot(dir, ng) < 0.0) dir = reflect(dir, ng);
+    ro = p + ng*0.002; rd = dir; blur = bl;
+  }
+  return col + thr*env(rd, blur)*lastAO*0.7;         // close the last path without tracing it
+}
+
+void main(){
+  vec2 seed = gl_FragCoord.xy + vec2(uFrame*17.31, uFrame*9.77);
+  vec2 jit = (hash22(seed + 0.5) - 0.5)*uJitter; seed += 3.1;
+  vec2 uv = (2.0*(gl_FragCoord.xy + jit) - uRes)/min(uRes.x, uRes.y);
+  vec3 ww = normalize(uCamTarget - uCamPos);
+  vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
+  vec3 vv = cross(uu, ww);
+  vec3 rd = normalize((uv.x*uu + uv.y*vv)*uFov + ww);
+  vec3 col = min(render(uCamPos, rd, seed), vec3(16.0));
+  gl_FragColor = vec4(col, uBlend);
+}
+`;
+
+const DISPLAY = `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uTexSize;
+uniform float uExposure, uAspect, uSharp;
+vec3 neutral(vec3 c){                                // Khronos PBR Neutral: keeps material hues true
+  const float sc = 0.76, d = 0.24, desat = 0.15;
+  float x = min(c.r, min(c.g, c.b));
+  float off = x < 0.08 ? x - 6.25*x*x : 0.04;
+  c -= off;
+  float peak = max(c.r, max(c.g, c.b));
+  if(peak < sc) return c;
+  float np = 1.0 - d*d/(peak + d - sc);
+  c *= np/peak;
+  float g = 1.0 - 1.0/(desat*(peak - np) + 1.0);
+  return mix(c, vec3(np), g);
+}
+vec3 srgb(vec3 c){ return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4)) - 0.055, step(0.0031308, c)); }
+float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y)*p3.z); }
+vec3 tx(vec2 uv){ return texture2D(uTex, uv).rgb; }
+vec3 catmullRom(vec2 uv){                            // sharp bicubic reconstruction, 9 bilinear taps
+  vec2 sp = uv*uTexSize, p1 = floor(sp - 0.5) + 0.5, f = sp - p1;
+  vec2 w0 = f*(-0.5 + f*(1.0 - 0.5*f)), w1 = 1.0 + f*f*(-2.5 + 1.5*f);
+  vec2 w2 = f*(0.5 + f*(2.0 - 1.5*f)), w3 = f*f*(-0.5 + 0.5*f);
+  vec2 w12 = w1 + w2, p12 = (p1 + w2/w12)/uTexSize, p0 = (p1 - 1.0)/uTexSize, p3 = (p1 + 2.0)/uTexSize;
+  vec3 r = tx(vec2(p0.x, p0.y))*w0.x*w0.y + tx(vec2(p12.x, p0.y))*w12.x*w0.y + tx(vec2(p3.x, p0.y))*w3.x*w0.y
+         + tx(vec2(p0.x, p12.y))*w0.x*w12.y + tx(vec2(p12.x, p12.y))*w12.x*w12.y + tx(vec2(p3.x, p12.y))*w3.x*w12.y
+         + tx(vec2(p0.x, p3.y))*w0.x*w3.y + tx(vec2(p12.x, p3.y))*w12.x*w3.y + tx(vec2(p3.x, p3.y))*w3.x*w3.y;
+  return max(r, 0.0);
+}
+void main(){
+  vec2 px = 1.0/uTexSize;
+  vec3 c = catmullRom(vUv);
+  // adaptive sharpening: unsharp mask clamped to the local range, so no halos
+  vec3 n = tx(vUv + vec2(0.0, px.y)), s = tx(vUv - vec2(0.0, px.y)), e = tx(vUv + vec2(px.x, 0.0)), w = tx(vUv - vec2(px.x, 0.0));
+  vec3 mn = min(c, min(min(n, s), min(e, w))), mx = max(c, max(max(n, s), max(e, w)));
+  c = clamp(c + (c - 0.25*(n + s + e + w))*uSharp, mn, mx);
+  vec3 g = vec3(0.0); float ws = 0.0;                // faint glare only on very bright highlights
+  for(int i = 0; i < 12; i++){
+    float fi = float(i) + 0.5, wt = 1.0 - fi/13.0;
+    vec2 o = vec2(cos(fi*2.39996)*uAspect, sin(fi*2.39996))*sqrt(fi/12.0)*0.008;
+    g += max(tx(vUv + o) - 3.0, 0.0)*wt; ws += wt;
+  }
+  c = (c + 0.12*g/ws)*uExposure;
+  c = srgb(clamp(neutral(c), 0.0, 1.0));
+  vec2 d = vUv - 0.5;
+  c *= 1.0 - 0.3*smoothstep(0.3, 1.0, length(d)*1.4);
+  c += (h12(gl_FragCoord.xy) - 0.5)/255.0;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+
+/* ---------- State ---------- */
+const coarse = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 760;
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const state = {
+  seed: 1 + Math.floor(Math.random()*99998),
+  iter: 4, sym: 1, asym: 0.5, holes: 0, holeSize: 1, irreg: 0.3, damage: 0.15, wear: 0.25, crumple: 2, compress: 0.2, extr: 1.0,
+  planes: 0.45, gold: 0.08, patina: 0.06,
+  metal: "graphite", plane: "ink", accent: "copper", relief: 0.2, refl: 1.0,
+  light: 0, soft: 0.4, fill: 0.35, exposure: 1.0, bounces: coarse ? 3 : 4,
+  quality: coarse ? "fast" : "mid", rotate: false
+};
+const METALS  = { champagne:[0.60,0.55,0.46], graphite:[0.20,0.20,0.21], bone:[0.72,0.70,0.64] };
+const PLANES  = { navy:[[0.010,0.017,0.045],[0.18,0.26,0.48]], ink:[[0.011,0.011,0.014],[0.20,0.20,0.22]], grey:[[0.40,0.41,0.43],[0.24,0.24,0.25]] };
+const ACCENTS = { gold:[1.0,0.76,0.33], copper:[0.95,0.60,0.45], steel:[0.62,0.63,0.64] };
+const QUALITY = { fast:0.75, mid:1.125, high:1.5 };   // render scale per axis vs. device pixels (>1 = supersampled)
+const MAX_SAMPLES = coarse ? 320 : 512;
+
+/* ---------- Renderer ---------- */
+const canvas = document.getElementById("c");
+const errBox = document.getElementById("err");
+function showError(msg){ errBox.querySelector("p").textContent = msg; errBox.hidden = false; }
+if(typeof THREE === "undefined"){
+  showError("The 3D library couldn’t be loaded. A content blocker or network filter may be stopping cdnjs.cloudflare.com. Allow it, then reload.");
+  return;
+}
+let renderer = null, initError = "";
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias:false, alpha:false }); }
+catch(e){ initError = e && e.message ? e.message : String(e); }
+if(!renderer || !renderer.getContext()){
+  showError("Chrome refused to create a WebGL context" + (initError ? " (" + initError + ")" : "") + ". If this page worked before, Chrome has probably paused WebGL for this site after a graphics reset. Quit Chrome completely, reopen it and reload. If it persists, open chrome://gpu and check that WebGL says “Hardware accelerated”.");
+  return;
+}
+let contextLost = false;
+canvas.addEventListener("webglcontextlost", e => {
+  e.preventDefault(); contextLost = true;
+  showError("The graphics driver reset while rendering. Reload the page, then choose Fast resolution and 2 light bounces in Settings.");
+});
+renderer.autoClear = false;
+const gl = renderer.getContext();
+let rtType = THREE.HalfFloatType;
+if(renderer.capabilities.isWebGL2){
+  if(!gl.getExtension("EXT_color_buffer_float") && !gl.getExtension("EXT_color_buffer_half_float")) rtType = THREE.UnsignedByteType;
+} else if(!renderer.extensions.get("OES_texture_half_float") || !renderer.extensions.get("EXT_color_buffer_half_float")){
+  rtType = THREE.UnsignedByteType;
+}
+
+const v3 = () => new THREE.Vector3(), v4 = () => new THREE.Vector4(), m3 = () => new THREE.Matrix3();
+const traceU = {
+  uRes:{value:new THREE.Vector2(1,1)}, uFrame:{value:0}, uBlend:{value:1}, uJitter:{value:0},
+  uCamPos:{value:v3()}, uCamTarget:{value:new THREE.Vector3(0,0,0)}, uFov:{value:Math.tan(16*Math.PI/180)},
+  uIter:{value:4}, uSym:{value:1},
+  uFold:{value:Array.from({length:6}, v3)}, uFoldMask:{value:Array.from({length:6}, v3)}, uRotM:{value:Array.from({length:6}, m3)},
+  uPrimA:{value:Array.from({length:6}, v4)}, uPrimB:{value:Array.from({length:6}, v4)},
+  uObjScale:{value:1}, uCrumple:{value:Array.from({length:4}, v4)}, uCrumpleN:{value:2}, uCompress:{value:0.2},
+  uMetal:{value:v3()}, uPlane:{value:v3()}, uPlaneSpec:{value:v3()}, uAccent:{value:v3()},
+  uRefl:{value:1.0}, uRelief:{value:0.6}, uSoft:{value:0.4}, uFill:{value:0.35},
+  uEnvRot:{value:0}, uBounces:{value:3}, uFour:{value:4},
+  uCenter:{value:v3()}, uHullRot:{value:m3()}, uHullR:{value:1}, uHoleRot:{value:m3()}, uHoleCell:{value:1}, uHoles:{value:0},
+  uPoreA:{value:v3()}, uPoreB:{value:v3()},
+  uCutA:{value:Array.from({length:6}, v4)}, uCutB:{value:Array.from({length:6}, v4)},
+  uChipA:{value:Array.from({length:6}, v4)}, uChipB:{value:Array.from({length:6}, v4)},
+  uDent:{value:Array.from({length:6}, v4)}, uFracS:{value:[0,0,0,0,0,0]},
+  uWarp:{value:Array.from({length:3}, v4)}, uWarpF:{value:Array.from({length:3}, v4)}, uWarpL:{value:1},
+  uWear:{value:0.4}, uSeedF:{value:0}
+};
+const traceMat = new THREE.ShaderMaterial({
+  vertexShader:VERT, fragmentShader:TRACE, uniforms:traceU, depthTest:false, depthWrite:false,
+  blending:THREE.CustomBlending, blendEquation:THREE.AddEquation,
+  blendSrc:THREE.SrcAlphaFactor, blendDst:THREE.OneMinusSrcAlphaFactor
+});
+const dispU = { uTex:{value:null}, uExposure:{value:1}, uAspect:{value:1}, uTexSize:{value:new THREE.Vector2(1,1)}, uSharp:{value:0.5} };
+const dispMat = new THREE.ShaderMaterial({ vertexShader:VERT, fragmentShader:DISPLAY, uniforms:dispU, depthTest:false, depthWrite:false });
+const quad = new THREE.PlaneGeometry(2, 2);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const traceScene = new THREE.Scene(); traceScene.add(new THREE.Mesh(quad, traceMat));
+const dispScene = new THREE.Scene(); dispScene.add(new THREE.Mesh(quad, dispMat));
+
+/* ---------- Generator ---------- */
+function mulberry32(a){ return function(){ a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0)/4294967296; }; }
+/* Each level hangs off a point inside the previous piece. A CPU copy of the distance field
+   trims the result to a compact envelope and checks it is one connected solid, re-rolling if not. */
+const gmod = (a, b) => a - b*Math.floor(a/b);
+function polyRJ(x, y, n){ const an = Math.PI/n; const b = gmod(Math.atan2(y, x + 1e-7) + an, 2*an) - an; return Math.sqrt(x*x + y*y)*Math.cos(b); }
+function sdBoxJ(x, y, z, bx, by, bz){
+  const qx = Math.abs(x) - bx, qy = Math.abs(y) - by, qz = Math.abs(z) - bz;
+  const mx = Math.max(qx, 0), my = Math.max(qy, 0), mz = Math.max(qz, 0);
+  return Math.sqrt(mx*mx + my*my + mz*mz) + Math.min(Math.max(qx, qy, qz), 0);
+}
+function sdExtJ(d2, z, h){ const wy = Math.abs(z) - h, mx = Math.max(d2, 0), my = Math.max(wy, 0); return Math.min(Math.max(d2, wy), 0) + Math.sqrt(mx*mx + my*my); }
+let PM = 3, LAST_MAT = 3;                           // material of the last evaluated piece (for mesh export)
+function primJ(x, y, z, A, B){
+  PM = B[3];
+  const t = A[0];
+  if(t === 0){
+    const a = A[1], L = A[2];
+    const body = sdBoxJ(x, y, z, a*0.93, a*0.93, L*0.97);
+    const rails = sdBoxJ(Math.abs(x) - a*0.9, Math.abs(y) - a*0.9, z, a*0.1, a*0.1, L*1.03);
+    const ends = Math.max(sdBoxJ(x, y, Math.abs(z) - L*0.95, a, a, a*0.05), a*0.78 - Math.max(Math.abs(x), Math.abs(y)));
+    const fr = Math.min(rails, ends);
+    if(fr < body) PM = B[2];
+    return Math.min(body, fr);
+  }
+  if(t === 1){
+    const w = A[1], l = A[2], th = B[0], e = Math.min(w, l)*0.09;
+    const sl = sdBoxJ(x, y, z, w - e, th, l - e), rim = Math.max(sdBoxJ(x, y, z, w, th*1.7, l), -sdBoxJ(x, y, z, w - e, th*3.4, l - e));
+    if(rim < sl) PM = B[2];
+    return Math.min(sl, rim);
+  }
+  if(t === 2) return sdExtJ(polyRJ(x, y, A[3]) - B[0], z, A[2]);
+  if(t === 3){
+    const pr = polyRJ(x, y, A[3]); let d = 1e5;
+    for(let j = 0; j < 3; j++) d = Math.min(d, sdExtJ(pr - A[1]*(1 - j*0.3), z - j*A[2]*0.66, A[2]*0.33));
+    return d;
+  }
+  if(t === 4) return Math.min(sdExtJ(Math.abs(polyRJ(x, y, A[3]) - A[1]) - B[0], z, B[2]), sdBoxJ(x, y, z, A[1], B[0], B[2]));
+  if(t === 5) return sdBoxJ(x, y, z, A[1], A[1]*0.85, A[2]);
+  const r = A[1], h = A[2], L = B[0], pr = polyRJ(x, y, A[3]), az = Math.abs(z);
+  return Math.max(pr - r, (pr*L + r*(az - h - L))/Math.sqrt(L*L + r*r), az - (h + L*0.9));
+}
+function smaxJ(a, b, k){ const h = Math.max(k - Math.abs(a - b), 0)/k; return Math.max(a, b) + h*h*k*0.25; }
+function fracJ(x, y, z, s){
+  const ux = x/s, uy = y/s, uz = z/s;
+  const a = ux*0.8 + uy*0.5 + uz*0.33, b = -ux*0.3 + uy*0.9 + uz*0.31, c = ux*0.4 - uy*0.2 + uz*0.9;
+  let f = 0.05*(Math.abs(Math.sin(a*4 + 1.3)) + Math.abs(Math.sin(b*4.52 + 2.1)) + Math.abs(Math.sin(c*3.48 + 0.7)))/3;
+  f += 0.02*(Math.abs(Math.sin(a*9 + 2.6)) + Math.abs(Math.sin(b*10.17 + 4.2)) + Math.abs(Math.sin(c*7.83 + 1.4)))/3;
+  f += 0.007*(Math.abs(Math.sin(a*22 + 3.9)) + Math.abs(Math.sin(b*24.86 + 6.3)) + Math.abs(Math.sin(c*19.14 + 2.1)))/3;
+  return f*s;
+}
+function sdfJ(px, py, pz, g){
+  let x = px, y = py, z = pz;
+  for(let k = 0; k < 3; k++){                       // smooth bending warp
+    const W = g.warp[k], s = Math.sin(x*W[3] + y*W[4] + z*W[5] + W[6]);
+    x += W[0]*s; y += W[1]*s; z += W[2]*s;
+  }
+  for(let i = 0; i < state.crumple; i++){
+    const c = g.creases[i], d = x*c[0] + y*c[1] + z*c[2] - c[3];
+    if(d < 0){ x -= 2*d*c[0]; y -= 2*d*c[1]; z -= 2*d*c[2]; }
+  }
+  if(state.sym > 1){
+    const an = 2*Math.PI/state.sym, a = gmod(Math.atan2(z, x + 1e-7) + an*0.5, an) - an*0.5, r = Math.sqrt(x*x + z*z);
+    x = r*Math.cos(a); z = r*Math.sin(a);
+  }
+  let best = 1e9, bm = 3;
+  for(let i = 0; i < state.iter; i++){
+    const L = g.levels[i], e = L.m;
+    if(L.mask[0]) x = Math.abs(x);
+    if(L.mask[1]) y = Math.abs(y);
+    if(L.mask[2]) z = Math.abs(z);
+    x -= L.o[0]; y -= L.o[1]; z -= L.o[2];
+    const nx = e[0]*x + e[3]*y + e[6]*z, ny = e[1]*x + e[4]*y + e[7]*z, nz = e[2]*x + e[5]*y + e[8]*z;
+    x = nx; y = ny; z = nz;
+    const qz = z - L.B[1];
+    let d = primJ(x, y, qz, L.A, L.B), mt = PM;
+    if(L.fs > 0){
+      const ca = L.cutA, cb = L.cutB, ka = L.chipA, kb = L.chipB, dn = L.dent;
+      const dc0 = Math.max(x*ca[0] + y*ca[1] + qz*ca[2] - ca[3], x*cb[0] + y*cb[1] + qz*cb[2] - cb[3]);
+      const lm = Math.min(Math.sqrt((x - ka[0])**2 + (y - ka[1])**2 + (qz - ka[2])**2) - ka[3],
+                          Math.sqrt((x - kb[0])**2 + (y - kb[1])**2 + (qz - kb[2])**2) - kb[3]);
+      if(dc0/1.55 + 0.05*L.fs > d || -lm/1.55 > d){   // relief can only matter near a break
+        const fr = fracJ(x, y, qz, L.fs);
+        const dd = Math.max((dc0 + fr)/1.55, -(lm + 0.6*fr)/1.55);
+        if(dd > d){ d = dd; mt = 5 + mt*0.1; }
+      }
+      d = smaxJ(d, -(Math.sqrt((x - dn[0])**2 + (y - dn[1])**2 + (qz - dn[2])**2) - dn[3]), Math.max(0.3*dn[3], 1e-4));
+    }
+    if(d < best){ best = d; bm = mt; }
+  }
+  LAST_MAT = bm;
+  return best/g.warpL;
+}
+function hullJ(x, y, z, g){
+  const e = g.hullM;
+  const ax = Math.abs(e[0]*x + e[3]*y + e[6]*z), ay = Math.abs(e[1]*x + e[4]*y + e[7]*z), az = Math.abs(e[2]*x + e[5]*y + e[8]*z);
+  return Math.max(Math.max(ax, ay, az) - g.hullR, (ax + ay + az)*0.57735 - g.hullR*1.25);
+}
+/* Pores: two interleaved lattices of box voids (corners and body centres) that never touch each other */
+function poresJ(x, y, z, g){
+  const e = g.holeM, c = g.holeCell, A = g.poreA, B = g.poreB;
+  const qx = e[0]*x + e[3]*y + e[6]*z, qy = e[1]*x + e[4]*y + e[7]*z, qz = e[2]*x + e[5]*y + e[8]*z;
+  const h = c*0.5;
+  const dA = sdBoxJ(gmod(qx + h, c) - h, gmod(qy + h, c) - h, gmod(qz + h, c) - h, A[0], A[1], A[2]);
+  const dB = sdBoxJ(gmod(qx, c) - h, gmod(qy, c) - h, gmod(qz, c) - h, B[0], B[1], B[2]);
+  return Math.min(dA, dB);
+}
+function sdfFull(x, y, z, g){
+  let d = Math.max(sdfJ(x + g.c[0], y + g.c[1], z + g.c[2], g), hullJ(x, y, z, g));
+  if(state.holes > 0) d = Math.max(d, -poresJ(x, y, z, g));
+  return d;
+}
+/* Occupancy grid via octree: cells far outside or deep inside are settled from one sample.
+   occ: 1 = near the surface, 2 = solid. */
+function occupancy(f, H, N, tf){
+  const v = 2*H/N, thr = (tf || 0.6)*v, occ = new Uint8Array(N*N*N);
+  let total = 0, solid = 0, sx = 0, sy = 0, sz = 0;
+  const mark = (i, j, k, inside) => {
+    occ[(k*N + j)*N + i] = inside ? 2 : 1; total++;
+    if(inside){ solid++; sx += i; sy += j; sz += k; }
+  };
+  const cell = (i0, j0, k0, sz_) => {
+    const cx = -H + (i0 + sz_*0.5)*v, cy = -H + (j0 + sz_*0.5)*v, cz = -H + (k0 + sz_*0.5)*v;
+    const d = f(cx, cy, cz);
+    if(sz_ === 1){ if(d < thr) mark(i0, j0, k0, d < 0); return; }
+    const r = sz_*v*0.8661;
+    if(d - r > thr) return;
+    if(d + r < 0){
+      for(let k = k0; k < k0 + sz_; k++) for(let j = j0; j < j0 + sz_; j++) for(let i = i0; i < i0 + sz_; i++) mark(i, j, k, true);
+      return;
+    }
+    const h = sz_ >> 1;
+    for(let c = 0; c < 8; c++) cell(i0 + (c & 1)*h, j0 + ((c >> 1) & 1)*h, k0 + ((c >> 2) & 1)*h, h);
+  };
+  for(let k = 0; k < N; k += 8) for(let j = 0; j < N; j += 8) for(let i = 0; i < N; i += 8) cell(i, j, k, 8);
+  const cen = solid ? [-H + (sx/solid + 0.5)*v, -H + (sy/solid + 0.5)*v, -H + (sz/solid + 0.5)*v] : [0, 0, 0];
+  return { occ, N, v, H, total, solid, cen };
+}
+/* voxels outside the largest connected component (26-neighbourhood) */
+function strays(o){
+  const { occ, N, total } = o;
+  const stack = new Int32Array(total);
+  let largest = 0;
+  for(let s = 0; s < occ.length; s++){
+    if(!(occ[s] & 3) || (occ[s] & 4)) continue;
+    let sp = 0, size = 0; stack[sp++] = s; occ[s] |= 4;
+    while(sp > 0){
+      const c = stack[--sp]; size++;
+      const ci = c % N, cj = ((c/N) | 0) % N, ck = (c/(N*N)) | 0;
+      for(let dk = -1; dk <= 1; dk++){ const nk = ck + dk; if(nk < 0 || nk >= N) continue;
+        for(let dj = -1; dj <= 1; dj++){ const nj = cj + dj; if(nj < 0 || nj >= N) continue;
+          for(let di = -1; di <= 1; di++){ const ni = ci + di; if(ni < 0 || ni >= N) continue;
+            const n = (nk*N + nj)*N + ni;
+            if((occ[n] & 3) && !(occ[n] & 4)){ occ[n] |= 4; stack[sp++] = n; }
+          }
+        }
+      }
+    }
+    if(size > largest) largest = size;
+  }
+  return total - largest;
+}
+/* radius that 70 % of the solid lies within, around its centroid */
+function coreRadius(o){
+  const { occ, N, v, H, cen } = o, ds = [];
+  for(let s = 0; s < occ.length; s++){
+    if(occ[s] !== 2) continue;
+    const x = -H + (s % N + 0.5)*v - cen[0], y = -H + (((s/N) | 0) % N + 0.5)*v - cen[1], z = -H + (((s/(N*N)) | 0) + 0.5)*v - cen[2];
+    ds.push(Math.sqrt(x*x + y*y + z*z));
+  }
+  ds.sort((p, q) => p - q);
+  return ds[Math.floor(ds.length*0.65)];
+}
+
+function makeLevels(v){
+  const key = k => mulberry32((Math.imul(state.seed, 2654435761) ^ Math.imul(k + 1, 40503) ^ Math.imul(v + 1, 2246822519)) >>> 0);
+  const G = key(99);
+  const decay = 0.76 + G()*0.1;                      // deeper levels stay large: fewer small bits
+  const creases = []; let crumpleSum = 0;
+  for(let i = 0; i < 4; i++){
+    const th = G()*Math.PI*2, z = G()*2 - 1, rr = Math.sqrt(1 - z*z), w = -0.02 - G()*0.25;   // origin stays on the kept side
+    creases.push([rr*Math.cos(th), z, rr*Math.sin(th), w]);
+    if(i < state.crumple) crumpleSum += 2*Math.abs(w);
+  }
+  const euler = new THREE.Euler(), m4 = new THREE.Matrix4(), mm = new THREE.Matrix3();
+  const randRot = () => { euler.set(G()*6.283, G()*6.283, G()*6.283); return Array.from(mm.setFromMatrix4(m4.makeRotationFromEuler(euler)).elements); };
+  const hullM = randRot(), holeM = randRot();
+  const asp = () => 0.75 + G()*0.5;
+  const sA = 0.10 + 0.22*state.holes, sB = Math.max(0, 0.44 - sA)*(0.45 + 0.4*G());
+  const poreA = [asp(), asp(), asp()], poreB = [asp(), asp(), asp()];
+  const levels = [];
+  let cum = 0, bound = 0.3, prev = null;
+  for(let i = 0; i < 6; i++){
+    const R = key(i), M = key(i + 50), S = key(i + 100);
+    const s = Math.pow(decay, i);
+    euler.set((R() - 0.5)*1.8, (R() - 0.5)*1.8, (R() - 0.5)*1.8);
+    const m = Array.from(mm.setFromMatrix4(m4.makeRotationFromEuler(euler)).elements);
+
+    const u = M();
+    let cat = u < state.gold ? "gold" : u < state.gold + state.planes ? "planes" : "base";
+    if(i === 0) cat = state.planes > 0.05 ? "planes" : "base";
+    if(i === 1 && state.planes > 0.05) cat = "planes";
+    const baseMat = M() < state.patina ? 4 : 3;
+    const frameMat = M() < state.gold*2.5 ? 1 : baseMat;
+    const sides = [4,4,6,6,8,3][Math.floor(R()*6)];
+    const kc = 1/Math.cos(Math.PI/sides);
+    const pick = R();
+    const mat = cat === "gold" ? 1 : cat === "planes" ? 2 : baseMat;
+    let type;
+    if(i === 0) type = 0;
+    else if(cat === "planes") type = pick < 0.45 ? 0 : pick < 0.8 ? 1 : 5;
+    else if(cat === "gold") type = pick < 0.75 ? 5 : pick < 0.9 ? 0 : 6;
+    else type = [0,0,0,1,1,3,3,5,5,5,6,4][Math.floor(pick*12)];   // mostly closed solids; struts are gone
+    let A, B, h, ext;
+    if(type === 0){
+      const a = (0.10 + R()*0.08)*s*(i === 0 ? 1.4 : 1), L = a*[1,1.25,1.5,2][Math.floor(R()*4)]*state.extr;
+      A = [0, a, L, 0]; B = [0, 0, frameMat, mat]; h = [a*0.93, a*0.93, L*0.97];
+      ext = Math.sqrt(2*a*a + (1.03*L)**2);
+    } else if(type === 1){
+      const w = (0.12 + R()*0.16)*s, l = (0.18 + R()*0.3)*s*state.extr, th = (0.035 + R()*0.04)*s, e = Math.min(w, l)*0.09;
+      A = [1, w, l, 0]; B = [th, 0, frameMat, mat]; h = [w - e, th, l - e];
+      ext = Math.sqrt(w*w + 2.89*th*th + l*l);
+    } else if(type === 2){
+      const hh = (0.2 + R()*0.4)*s*state.extr, rad = (0.008 + R()*0.018)*Math.max(s, 0.5);
+      A = [2, 0, hh, sides]; B = [rad, 0, 0, mat]; h = [rad*0.7, rad*0.7, hh]; ext = Math.hypot(rad*kc, hh);
+    } else if(type === 3){
+      const r = (0.08 + R()*0.12)*s, hh = (0.1 + R()*0.22)*s*state.extr;
+      A = [3, r, hh, sides]; B = [0, 0, 0, mat]; h = [r*0.7, r*0.7, hh*0.33]; ext = Math.hypot(r*kc, 1.65*hh);
+    } else if(type === 4){
+      const r = (0.1 + R()*0.16)*s, th = r*(0.07 + R()*0.08), dp = th*(0.8 + R()*2);
+      A = [4, r, 0, sides]; B = [th, 0, dp, mat]; h = [r, th, dp]; ext = Math.hypot((r + th)*kc, dp);
+    } else if(type === 5){
+      const a = (0.08 + R()*0.12)*s, L = (0.1 + R()*0.25)*s*state.extr;
+      A = [5, a, L, 0]; B = [0, 0, 0, mat]; h = [a, a*0.85, L]; ext = Math.sqrt(a*a*1.7225 + L*L);
+    } else {
+      const r = (0.05 + R()*0.08)*s, hh = (0.08 + R()*0.25)*s*state.extr, tip = r*(1 + R()*2);
+      A = [6, r, hh, sides]; B = [tip, 0, 0, mat]; h = [r*0.7, r*0.7, hh]; ext = Math.hypot(r*kc, hh + tip);
+    }
+    const minh = Math.min(h[0], h[1], h[2]);
+    const zOff = i === 0 ? (R() - 0.5)*0.4*minh : (R() - 0.5)*1.2*h[2];
+    B[1] = zOff;
+    let o;
+    if(i === 0){        // world origin stays inside the first piece, so mirrored copies touch
+      const d = [0.2 + R(), 0.2 + R(), 0.2 + R()], dl = Math.hypot(d[0], d[1], d[2]);
+      const sc = 0.5*(minh - Math.abs(zOff))*(0.3 + 0.7*R())/dl;
+      o = d.map(c => c*sc);
+    } else {            // attachment point lies inside the previous piece
+      const pz = Math.max(0, prev.h[2] - Math.abs(prev.zOff));
+      o = [(0.2 + 0.75*R())*prev.h[0], (0.2 + 0.75*R())*prev.h[1], (0.2 + 0.75*R())*pz];
+    }
+    const mask = [S() >= state.asym ? 1 : 0, S() >= state.asym ? 1 : 0, S() >= state.asym ? 1 : 0];
+    if(i > 0 && mask[0] + mask[1] + mask[2] === 0) mask[Math.floor(S()*3)] = 1;
+    // broken features: up to two cut planes and two chipped corners per piece
+    const D = key(i + 150);
+    const cut = () => {
+      if(D() >= state.damage*1.2){ D(); D(); D(); D(); return [0, 0, 1, 1e3]; }
+      const th = D()*6.283, cz = D()*2 - 1, cr = Math.sqrt(1 - cz*cz);
+      const nv = [cr*Math.cos(th), cr*Math.sin(th), cz];
+      const sup = Math.abs(nv[0])*h[0] + Math.abs(nv[1])*h[1] + Math.abs(nv[2])*h[2];
+      return [nv[0], nv[1], nv[2], sup*(1.15 - 0.55*state.damage*D())];
+    };
+    const chip = () => {                     // a scoop out of a corner, like a conchoidal flake
+      if(D() >= state.damage){ D(); D(); D(); D(); D(); D(); D(); return [1e3, 1e3, 1e3, 0]; }
+      const sg = () => (D() < 0.5 ? -1 : 1);
+      const cc = [sg()*h[0]*(0.85 + 0.35*D()), sg()*h[1]*(0.85 + 0.35*D()), sg()*h[2]*(0.85 + 0.35*D())];
+      return [cc[0], cc[1], cc[2], minh*(0.35 + 0.7*D())*(0.5 + state.damage)];
+    };
+    const dent = () => {                     // a smooth dent pressed into one face
+      if(D() >= state.damage*0.9){ D(); D(); D(); D(); return [1e3, 1e3, 1e3, 0]; }
+      const ax = D() < 0.5 ? 0 : 1, sgn = D() < 0.5 ? -1 : 1;
+      const Rr = minh*(0.9 + 1.2*D()), depth = minh*(0.06 + 0.22*D())*state.damage;
+      const cc = [(D() - 0.5)*h[0], (D() - 0.5)*h[1], (D() - 0.5)*h[2]*0.8];
+      cc[ax] = sgn*(h[ax] + Rr - depth);
+      return [cc[0], cc[1], cc[2], Rr];
+    };
+    const lv = { o, mask, m, A, B, h, zOff, minh, cutA: cut(), cutB: cut(), chipA: chip(), chipB: chip(), dent: dent() };
+    lv.fs = (lv.cutA[3] < 1e2 || lv.cutB[3] < 1e2 || lv.chipA[3] > 0 || lv.chipB[3] > 0 || lv.dent[3] > 0) ? minh : 0;
+    levels.push(lv);
+    cum += Math.hypot(o[0], o[1], o[2]);
+    if(i < state.iter) bound = Math.max(bound, cum + ext + Math.abs(zOff));
+    prev = lv;
+  }
+  // keep every attachment point intact so breaks never sever the next piece
+  const protect = (lv, pts, margin) => {
+    for(const q of pts){
+      for(const c of [lv.cutA, lv.cutB]){
+        c[3] = Math.max(c[3], Math.abs(c[0])*Math.abs(q[0]) + Math.abs(c[1])*Math.abs(q[1]) + Math.abs(c[2])*Math.abs(q[2]) + margin + 0.08*lv.minh);
+      }
+      for(const k of [lv.chipA, lv.chipB]){
+        const l2 = Math.sqrt((q[0] - k[0])**2 + (q[1] - k[1])**2 + (q[2] - k[2])**2);
+        k[3] = Math.min(k[3], Math.max(0, l2 - 1.4*margin));
+      }
+      const dn = lv.dent;
+      if(dn[3] > 0 && Math.sqrt((q[0] - dn[0])**2 + (q[1] - dn[1])**2 + (q[2] - dn[2])**2) < dn[3] + margin){ dn[0] = dn[1] = dn[2] = 1e3; dn[3] = 0; }
+    }
+  };
+  levels.forEach((lv, i) => {
+    const pts = [];
+    if(i === 0){ const e = lv.m, o = lv.o; pts.push([-(e[0]*o[0] + e[3]*o[1] + e[6]*o[2]), -(e[1]*o[0] + e[4]*o[1] + e[7]*o[2]), -(e[2]*o[0] + e[5]*o[1] + e[8]*o[2]) - lv.zOff]); }
+    if(i < 5){
+      const o = levels[i + 1].o;
+      for(const sx of [1, -1]) for(const sy of [1, -1]) for(const sz of [1, -1]) pts.push([sx*o[0], sy*o[1], sz*o[2] - lv.zOff]);
+    }
+    protect(lv, pts, 0.3*(i < 5 ? levels[i + 1].minh : lv.minh));
+  });
+  // smooth bending warp; its Lipschitz factor keeps the distance field conservative
+  const Bw = bound + crumpleSum, warp = []; let warpL = 1, disp = 0;
+  for(let k = 0; k < 3; k++){
+    const u = () => { const th = G()*6.283, z = G()*2 - 1, r = Math.sqrt(1 - z*z); return [r*Math.cos(th), r*Math.sin(th), z]; };
+    const dv = u(), fv = u(), fr = (1.5 + 2.0*G())/Bw, a = state.irreg*0.05*Bw*(0.6 + 0.8*G()), ph = G()*6.283;
+    warp.push([dv[0]*a, dv[1]*a, dv[2]*a, fv[0]*fr, fv[1]*fr, fv[2]*fr, ph]);
+    warpL *= 1 + a*fr; disp += a;
+  }
+  return { creases, levels, warp, warpL, hullM, holeM, sA, sB, poreAsp:[poreA, poreB], bound: Bw + disp, c:[0,0,0], hullR:1, holeCell:1 };
+}
+
+function setPores(g){
+  g.holeCell = 0.42*g.hullR*state.holeSize;
+  const c = g.holeCell, [a, b] = g.poreAsp;
+  g.poreA = a.map(k => Math.min(0.47, g.sA*k)*c);          // corner pores
+  g.poreB = b.map((k, i) => Math.min(0.47 - g.poreA[i]/c, g.sB*k)*c);   // centre pores, kept clear of the corner ones
+}
+let lastStray = 0, current = null;
+function build(){
+  const t0 = performance.now();
+  let best = null, bestScore = -Infinity, bestStray = 0;
+  for(let v = 0; v < 12; v++){
+    const g = makeLevels(v);
+    const a = occupancy((x, y, z) => sdfJ(x, y, z, g), g.bound*1.02, 40);
+    if(a.solid < 40) continue;
+    g.c = a.cen;
+    g.hullR = Math.max(coreRadius(a), 3*a.v);           // trim the outer 30 % into a compact envelope
+    setPores(g);
+    const b = occupancy((x, y, z) => sdfFull(x, y, z, g), 1.45*g.hullR, 72);
+    if(b.solid < 200) continue;
+    let stray = strays(b);
+    const fill = b.solid*b.v**3/(7.22*g.hullR**3);
+    if(stray === 0 && fill >= 0.38) stray = strays(occupancy((x, y, z) => sdfFull(x, y, z, g), 1.45*g.hullR, 112));   // confirm on a finer grid
+    const score = (stray === 0 ? 10 : -stray) + fill;
+    if(score > bestScore){ best = g; bestScore = score; bestStray = stray; }
+    if((stray === 0 && fill >= 0.38) || performance.now() - t0 > 1600) break;
+  }
+  if(!best){ best = makeLevels(0); best.hullR = best.bound; setPores(best); }
+  lastStray = bestStray;
+  current = best;
+  for(let i = 0; i < 4; i++) traceU.uCrumple.value[i].fromArray(best.creases[i]);
+  best.levels.forEach((L, i) => {
+    traceU.uFold.value[i].fromArray(L.o);
+    traceU.uFoldMask.value[i].fromArray(L.mask);
+    traceU.uRotM.value[i].fromArray(L.m);
+    traceU.uPrimA.value[i].fromArray(L.A);
+    traceU.uPrimB.value[i].fromArray(L.B);
+    traceU.uCutA.value[i].fromArray(L.cutA);
+    traceU.uCutB.value[i].fromArray(L.cutB);
+    traceU.uChipA.value[i].fromArray(L.chipA);
+    traceU.uChipB.value[i].fromArray(L.chipB);
+    traceU.uDent.value[i].fromArray(L.dent);
+    traceU.uFracS.value[i] = L.fs;
+  });
+  best.warp.forEach((W, k) => { traceU.uWarp.value[k].set(W[0], W[1], W[2], 0); traceU.uWarpF.value[k].set(W[3], W[4], W[5], W[6]); });
+  traceU.uWarpL.value = best.warpL;
+  traceU.uSeedF.value = (state.seed % 997)*0.0137;
+  traceU.uCenter.value.fromArray(best.c);
+  traceU.uHullRot.value.fromArray(best.hullM);
+  traceU.uHullR.value = best.hullR;
+  traceU.uHoleRot.value.fromArray(best.holeM);
+  traceU.uHoleCell.value = best.holeCell;
+  traceU.uPoreA.value.fromArray(best.poreA);
+  traceU.uPoreB.value.fromArray(best.poreB);
+  traceU.uHoles.value = state.holes;
+  traceU.uObjScale.value = 1.42/(1.43*best.hullR);
+  traceU.uIter.value = state.iter;
+  traceU.uSym.value = state.sym;
+  traceU.uCrumpleN.value = state.crumple;
+  seedInput.value = state.seed;
+  reset();
+}
+let buildTimer = 0;
+function scheduleBuild(delay){
+  clearTimeout(buildTimer);
+  statusEl.textContent = "Shaping …"; lastPct = -1;
+  buildTimer = setTimeout(build, delay === undefined ? 140 : delay);
+}
+
+function applyMaterial(){
+  traceU.uMetal.value.fromArray(METALS[state.metal]);
+  traceU.uPlane.value.fromArray(PLANES[state.plane][0]);
+  traceU.uPlaneSpec.value.fromArray(PLANES[state.plane][1]);
+  traceU.uAccent.value.fromArray(ACCENTS[state.accent]);
+  traceU.uRefl.value = state.refl;
+  traceU.uRelief.value = state.relief;
+  traceU.uCompress.value = state.compress;
+  traceU.uEnvRot.value = state.light*Math.PI/180;
+  traceU.uSoft.value = state.soft;
+  traceU.uWear.value = state.wear;
+  traceU.uFill.value = state.fill;
+  traceU.uBounces.value = state.bounces;
+  dispU.uExposure.value = state.exposure;
+}
+
+/* ---------- Camera ---------- */
+const cam = { az:0.65, el:0.3, dist: coarse ? 5.6 : 5.0 };
+function updateCamera(){
+  cam.el = Math.min(1.5, Math.max(-1.5, cam.el));
+  cam.dist = Math.min(10, Math.max(1.2, cam.dist));
+  const t = traceU.uCamTarget.value;
+  traceU.uCamPos.value.set(
+    t.x + cam.dist*Math.cos(cam.el)*Math.sin(cam.az),
+    t.y + cam.dist*Math.sin(cam.el),
+    t.z + cam.dist*Math.cos(cam.el)*Math.cos(cam.az));
+}
+
+/* ---------- Size ----------
+   Two targets: a small preview for motion, and a full-resolution target that refines once the view is still. */
+let rtLo = null, rtHi = null;
+const mkRT = (w, h) => new THREE.WebGLRenderTarget(w, h, { type:rtType, format:THREE.RGBAFormat, minFilter:THREE.LinearFilter, magFilter:THREE.LinearFilter, depthBuffer:false, stencilBuffer:false });
+function resize(){
+  const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(w, h, false);
+  const s = QUALITY[state.quality];                       // share of device pixels per axis
+  const hw = Math.max(1, Math.round(w*dpr*s)), hh = Math.max(1, Math.round(h*dpr*s));
+  const ls = Math.min(1, Math.sqrt(250e3/(hw*hh)));
+  if(rtLo) rtLo.dispose();
+  if(rtHi) rtHi.dispose();
+  rtLo = mkRT(Math.max(1, Math.round(hw*ls)), Math.max(1, Math.round(hh*ls)));
+  rtHi = mkRT(hw, hh);
+  dispU.uAspect.value = hh/hw;
+  reset();
+}
+
+/* ---------- Progressive accumulation ---------- */
+let frame = 0, band = 0, bands = 2, moving = true, loDirty = true, showHi = false, lastMove = 0;
+let needsDisplay = true, lastPct = -1;
+function reset(){ frame = 0; band = 0; moving = true; loDirty = true; showHi = false; needsDisplay = true; lastMove = performance.now(); }
+const statusEl = document.getElementById("status"), convEl = document.getElementById("convbar");
+function updateStatus(){
+  const pct = Math.round(Math.min(frame, MAX_SAMPLES)/MAX_SAMPLES*100);
+  if(pct === lastPct) return; lastPct = pct;
+  statusEl.textContent = frame >= MAX_SAMPLES ? "Done" : "Refining " + pct + " %";
+  convEl.style.width = (pct*1.6) + "px";
+}
+function renderPass(target, f, jit){
+  traceU.uRes.value.set(target.width, target.height);
+  traceU.uFrame.value = f; traceU.uBlend.value = 1/(f + 1); traceU.uJitter.value = jit;
+  renderer.setRenderTarget(target);
+  renderer.render(traceScene, ortho);
+}
+let lastT = performance.now();
+function tick(now){
+  if(contextLost) return;
+  requestAnimationFrame(tick);
+  const raw = now - lastT, dt = Math.min(0.1, raw/1000); lastT = now;
+  if(state.rotate && !reduceMotion){ cam.az += dt*0.15; reset(); }
+  updateCamera();
+  if(moving){
+    if(loDirty){ rtLo.scissorTest = false; renderPass(rtLo, 0, 0); loDirty = false; needsDisplay = true; }
+    if(now - lastMove > 140) moving = false;             // still for a moment: switch to full resolution
+  } else if(frame < MAX_SAMPLES){
+    if(band === 0 && frame > 1){                          // keep each frame short by splitting a pass into bands
+      if(raw > 55 && bands < 32) bands *= 2;
+      else if(raw < 24 && bands > 1) bands /= 2;
+    }
+    const H = rtHi.height, bh = Math.ceil(H/bands), y0 = band*bh;
+    rtHi.scissor.set(0, y0, rtHi.width, Math.max(1, Math.min(bh, H - y0)));
+    rtHi.scissorTest = true;
+    renderPass(rtHi, frame, frame === 0 ? 0 : 1);
+    if(++band >= bands || y0 + bh >= H){ band = 0; frame++; showHi = true; needsDisplay = true; updateStatus(); }
+    else if(showHi) needsDisplay = true;
+  }
+  if(needsDisplay){
+    const src = showHi ? rtHi : rtLo;
+    dispU.uTex.value = src.texture;
+    dispU.uTexSize.value.set(src.width, src.height);
+    dispU.uSharp.value = showHi ? 0.55 : 0.3;
+    renderer.setRenderTarget(null);
+    renderer.render(dispScene, ortho);
+    needsDisplay = false;
+  }
+}
+
+/* ---------- Orbit & zoom ---------- */
+const ptrs = new Map(); let pinch = 0;
+const pdist = () => { const p = [...ptrs.values()]; return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY}); if(ptrs.size === 2) pinch = pdist(); });
+canvas.addEventListener("pointermove", e => {
+  if(!ptrs.has(e.pointerId)) return;
+  const prev = ptrs.get(e.pointerId);
+  const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+  ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if(ptrs.size === 1){ cam.az -= dx*0.006; cam.el += dy*0.005; }
+  else if(ptrs.size === 2){ const d = pdist(); if(pinch > 0 && d > 0) cam.dist *= pinch/d; pinch = d; }
+  reset();
+});
+const endPtr = e => { ptrs.delete(e.pointerId); if(ptrs.size < 2) pinch = 0; };
+canvas.addEventListener("pointerup", endPtr);
+canvas.addEventListener("pointercancel", endPtr);
+canvas.addEventListener("wheel", e => { e.preventDefault(); cam.dist *= Math.exp(e.deltaY*0.001); reset(); }, {passive:false});
+canvas.addEventListener("keydown", e => {
+  const k = e.key;
+  if(k === "ArrowLeft") cam.az += 0.08; else if(k === "ArrowRight") cam.az -= 0.08;
+  else if(k === "ArrowUp") cam.el += 0.06; else if(k === "ArrowDown") cam.el -= 0.06;
+  else if(k === "+" || k === "=") cam.dist *= 0.92; else if(k === "-") cam.dist *= 1.08;
+  else return;
+  e.preventDefault(); reset();
+});
+
+/* ---------- Settings panel ---------- */
+const pct = v => Math.round(v*100) + " %";
+const GROUPS = [
+  { title:"Structure", items:[
+    { k:"iter", label:"Folds", min:2, max:6, step:1, fmt:v => v, rebuild:true },
+    { k:"crumple", label:"Crumple", min:0, max:4, step:1, fmt:v => v == 0 ? "off" : v + (v == 1 ? " crease" : " creases"), rebuild:true },
+    { k:"compress", label:"Compression", min:0, max:0.6, step:0.01, fmt:pct },
+    { k:"holes", label:"Holes", min:0, max:1, step:0.05, fmt:v => v == 0 ? "off" : pct(v), rebuild:true },
+    { k:"holeSize", label:"Hole spacing", min:0.6, max:1.6, step:0.05, fmt:v => v.toFixed(2) + "×", rebuild:true },
+    { k:"sym", label:"Symmetry", min:1, max:8, step:1, fmt:v => v == 1 ? "off" : v + "-fold", rebuild:true },
+    { k:"asym", label:"Asymmetry", min:0, max:1, step:0.05, fmt:pct, rebuild:true },
+    { k:"extr", label:"Extrusion", min:0.5, max:1.8, step:0.05, fmt:v => v.toFixed(2) + "×", rebuild:true },
+    { k:"irreg", label:"Irregularity", min:0, max:1, step:0.05, fmt:pct, rebuild:true },
+    { k:"damage", label:"Damage", min:0, max:0.15, step:0.01, fmt:pct, rebuild:true }
+  ]},
+  { title:"Surfaces", items:[
+    { k:"planes", label:"Lacquered planes", min:0, max:1, step:0.05, fmt:pct, rebuild:true },
+    { k:"gold", label:"Accent pieces", min:0, max:0.4, step:0.02, fmt:pct, rebuild:true },
+    { k:"patina", label:"Patina", min:0, max:0.06, step:0.005, fmt:v => (v*100).toFixed(1).replace(/\.0$/, "") + " %", rebuild:true },
+    { k:"metal", type:"seg", label:"Base metal", options:[["champagne","Champagne"],["graphite","Graphite"],["bone","Bone"]] },
+    { k:"plane", type:"seg", label:"Planes", options:[["navy","Navy"],["ink","Ink"],["grey","Light grey"]] },
+    { k:"accent", type:"seg", label:"Accent", options:[["gold","Gold"],["copper","Copper"],["steel","Steel"]] },
+    { k:"wear", label:"Wear and scratches", min:0, max:1, step:0.05, fmt:pct },
+    { k:"relief", label:"Surface relief", min:0, max:1.5, step:0.05, fmt:pct },
+    { k:"refl", label:"Reflection strength", min:0, max:1.5, step:0.05, fmt:pct }
+  ]},
+  { title:"Light and image", items:[
+    { k:"light", label:"Light rotation", min:0, max:360, step:1, fmt:v => v + "°" },
+    { k:"soft", label:"Light diffusion", min:0, max:1, step:0.05, fmt:pct },
+    { k:"fill", label:"Shadow fill", min:0, max:1, step:0.05, fmt:pct },
+    { k:"exposure", label:"Exposure", min:0.3, max:2.5, step:0.05, fmt:v => v.toFixed(2), displayOnly:true },
+    { k:"bounces", label:"Light bounces", min:2, max:5, step:1, fmt:v => v },
+    { k:"quality", type:"seg", label:"Resolution", options:[["fast","Fast"],["mid","Balanced"],["high","High"]], resize:true },
+    { k:"rotate", type:"check", label:"Slow rotation" }
+  ]}
+];
+const panel = document.getElementById("panel");
+const seedInput = document.getElementById("seed");
+function onChange(it){
+  applyMaterial();
+  if(it.rebuild) scheduleBuild();
+  if(it.resize) resize();
+  if(it.displayOnly) needsDisplay = true; else reset();
+}
+GROUPS.forEach(g => {
+  const fs = document.createElement("fieldset");
+  const lg = document.createElement("legend"); lg.textContent = g.title; fs.appendChild(lg);
+  g.items.forEach(it => {
+    if(it.type === "seg"){
+      const row = document.createElement("div"); row.className = "row";
+      row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", it.label);
+      const lab = document.createElement("span"); lab.className = "lab"; lab.textContent = it.label; row.appendChild(lab);
+      const seg = document.createElement("div"); seg.className = "seg";
+      it.options.forEach(([val, txt]) => {
+        const l = document.createElement("label");
+        const inp = document.createElement("input");
+        inp.type = "radio"; inp.name = it.k; inp.value = val; inp.checked = state[it.k] === val;
+        inp.addEventListener("change", () => { state[it.k] = val; onChange(it); });
+        const sp = document.createElement("span"); sp.textContent = txt;
+        l.append(inp, sp); seg.appendChild(l);
+      });
+      row.appendChild(seg); fs.appendChild(row);
+    } else if(it.type === "check"){
+      const l = document.createElement("label"); l.className = "check";
+      const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = state[it.k];
+      inp.addEventListener("change", () => { state[it.k] = inp.checked; reset(); });
+      l.append(inp, document.createTextNode(it.label)); fs.appendChild(l);
+    } else {
+      const l = document.createElement("label"); l.className = "row";
+      const lab = document.createElement("span"); lab.className = "lab";
+      const name = document.createElement("span"); name.textContent = it.label;
+      const out = document.createElement("b"); out.textContent = it.fmt(state[it.k]);
+      lab.append(name, out);
+      const inp = document.createElement("input");
+      Object.assign(inp, { type:"range", min:it.min, max:it.max, step:it.step, value:state[it.k] });
+      inp.addEventListener("input", () => { state[it.k] = Number(inp.value); out.textContent = it.fmt(state[it.k]); onChange(it); });
+      l.append(lab, inp); fs.appendChild(l);
+    }
+  });
+  panel.appendChild(fs);
+});
+const hint = document.createElement("p"); hint.className = "hint";
+hint.textContent = "While nothing moves, the image keeps collecting light paths and gets cleaner. Press N for a new form.";
+panel.appendChild(hint);
+
+const toggle = document.getElementById("toggle");
+function setPanel(open){
+  panel.classList.toggle("open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.textContent = open ? "Close" : "Settings";
+}
+toggle.addEventListener("click", () => setPanel(!panel.classList.contains("open")));
+setPanel(!coarse);
+
+function newStructure(){ state.seed = 1 + Math.floor(Math.random()*99998); scheduleBuild(20); }
+document.getElementById("gen").addEventListener("click", newStructure);
+seedInput.addEventListener("change", () => {
+  const v = parseInt(seedInput.value.replace(/\D/g, ""), 10);
+  if(Number.isFinite(v) && v > 0){ state.seed = v; scheduleBuild(20); } else seedInput.value = state.seed;
+});
+document.addEventListener("keydown", e => {
+  if((e.key === "n" || e.key === "N") && !(e.target instanceof HTMLInputElement) && !e.metaKey && !e.ctrlKey) newStructure();
+});
+window.addEventListener("resize", resize);
+
+/* ---------- Export: images and 3D meshes ----------
+   Images come from the accumulated render. Meshes are extracted from the same distance field with
+   dual contouring, which keeps sharp crystalline edges. */
+const MESH_N = { draft:128, fine:192, ultra:256 };
+const exportState = { detail:"fine", size:100 };
+let downloads = null;
+const EDGES = [[0,1,0],[2,3,0],[4,5,0],[6,7,0],[0,2,1],[1,3,1],[4,6,1],[5,7,1],[0,4,2],[1,5,2],[2,6,2],[3,7,2]];
+const EIDX = new Int8Array(24).fill(-1);
+EDGES.forEach(([c0, , a], e) => { EIDX[c0*3 + a] = e; });
+const FACES = [];
+for(let f = 0; f < 3; f++) for(let s = 0; s < 2; s++){
+  const corners = [0,1,2,3,4,5,6,7].filter(c => ((c >> f) & 1) === s);
+  const edges = EDGES.map((e, i) => i).filter(i => EDGES[i][2] !== f && corners.includes(EDGES[i][0]) && corners.includes(EDGES[i][1]));
+  FACES.push({ corners, edges });
+}
+const groupOf = m => m > 4.95 ? (Math.abs((m - 5)*10 - 2) < 0.5 ? 6 : 5) : Math.round(m);
+function materialDefs(){
+  return {
+    1: { name:"accent", color: ACCENTS[state.accent], metal:1, rough:0.2 },
+    2: { name:"lacquer", color: PLANES[state.plane][0].map(c => Math.min(1, c*1.6)), metal:0, rough:0.15 },
+    3: { name:"base_metal", color: METALS[state.metal].map(c => Math.min(1, c*1.15)), metal:1, rough:0.3 },
+    4: { name:"rust", color:[0.23, 0.072, 0.024], metal:0, rough:0.9 },
+    5: { name:"fracture_metal", color:[0.66, 0.66, 0.64], metal:1, rough:0.45 },
+    6: { name:"fracture_core", color:[0.42, 0.43, 0.45], metal:0, rough:0.75 }
+  };
+}
+const toSRGB = c => c <= 0.0031308 ? c*12.92 : 1.055*Math.pow(c, 1/2.4) - 0.055;
+
+async function buildMesh(N, progress){
+  const g = current, H = 1.45*g.hullR, h = 2*H/N, P = N + 1, PP = P*P;
+  const F = (x, y, z) => sdfFull(x, y, z, g);
+  const V = new Float32Array(PP*P);
+  // 1. field on the grid; blocks far from the surface take their sign from one sample
+  const B = 8, nb = Math.ceil(P/B), hd = B*h*0.8661;
+  let tp = performance.now();
+  for(let bk = 0; bk < nb; bk++){
+    for(let bj = 0; bj < nb; bj++) for(let bi = 0; bi < nb; bi++){
+      const i0 = bi*B, j0 = bj*B, k0 = bk*B, i1 = Math.min(i0 + B, P), j1 = Math.min(j0 + B, P), k1 = Math.min(k0 + B, P);
+      const dc = F(-H + (i0 + i1 - 1)*0.5*h, -H + (j0 + j1 - 1)*0.5*h, -H + (k0 + k1 - 1)*0.5*h);
+      const far = Math.abs(dc) > hd + h, fv = dc > 0 ? Math.max(dc - hd, h) : Math.min(dc + hd, -h);
+      for(let k = k0; k < k1; k++) for(let j = j0; j < j1; j++){
+        let id = (k*P + j)*P + i0;
+        for(let i = i0; i < i1; i++, id++) V[id] = far ? fv : F(-H + i*h, -H + j*h, -H + k*h);
+      }
+    }
+    if(performance.now() - tp > 40){ await progress(0.45*(bk + 1)/nb); tp = performance.now(); }
+  }
+  // 2. one vertex per surface cell, placed by a QEF on edge crossings and surface normals
+  const S = [1, P, PP];
+  let cur = new Map(), next = new Map();
+  const edgeHit = (i, j, k, a, kc) => {
+    const id = (k*P + j)*P + i, key = id*3 + a, map = k === kc ? cur : next;
+    let e = map.get(key);
+    if(e) return e;
+    const v0 = V[id], t = v0/(v0 - V[id + S[a]]);
+    let x = -H + i*h, y = -H + j*h, z = -H + k*h;
+    if(a === 0) x += t*h; else if(a === 1) y += t*h; else z += t*h;
+    const q = 0.25*h;
+    const d1 = F(x + q, y - q, z - q), d2 = F(x - q, y - q, z + q), d3 = F(x - q, y + q, z - q), d4 = F(x + q, y + q, z + q);
+    const nx = d1 - d2 - d3 + d4, ny = -d1 - d2 + d3 + d4, nz = -d1 + d2 - d3 + d4, l = Math.hypot(nx, ny, nz) || 1;
+    e = [x, y, z, nx/l, ny/l, nz/l];
+    map.set(key, e);
+    return e;
+  };
+  // surface components inside a cell: crossings on a cube face connect pairwise; ambiguous faces
+  // are resolved by the face centre, identically from both sides, which keeps the mesh manifold
+  const pts = [], vm = [], cellV = new Map(), par = new Int8Array(12);
+  const find = a => { while(par[a] !== a) a = par[a] = par[par[a]]; return a; };
+  const unite = (a, b) => { par[find(a)] = find(b); };
+  for(let k = 0; k < N; k++){
+    for(let j = 0; j < N; j++) for(let i = 0; i < N; i++){
+      const id = (k*P + j)*P + i;
+      let m = 0;
+      const cval = new Array(8);
+      for(let c = 0; c < 8; c++){ const v = V[id + (c & 1) + ((c >> 1) & 1)*P + ((c >> 2) & 1)*PP]; cval[c] = v; if(v < 0) m |= 1 << c; }
+      if(m === 0 || m === 255) continue;
+      for(let e = 0; e < 12; e++) par[e] = e;
+      const cross = EDGES.map(([c0, c1]) => ((m >> c0) & 1) !== ((m >> c1) & 1));
+      for(const fc of FACES){
+        const ce = fc.edges.filter(e => cross[e]);
+        if(ce.length === 2) unite(ce[0], ce[1]);
+        else if(ce.length === 4){
+          const centre = (cval[fc.corners[0]] + cval[fc.corners[1]] + cval[fc.corners[2]] + cval[fc.corners[3]])*0.25;
+          const cIn = centre < 0;
+          for(const c of fc.corners){                  // corners of the other sign get cut off on their own
+            if((cval[c] < 0) === cIn) continue;
+            const adj = ce.filter(e => EDGES[e][0] === c || EDGES[e][1] === c);
+            if(adj.length === 2) unite(adj[0], adj[1]);
+          }
+        }
+      }
+      const slot = new Int32Array(12).fill(-1), comps = new Map();
+      for(let e = 0; e < 12; e++) if(cross[e]){ const r = find(e); if(!comps.has(r)) comps.set(r, []); comps.get(r).push(e); }
+      for(const list of comps.values()){
+        const hits = [];
+        let cx = 0, cy = 0, cz = 0;
+        for(const e of list){
+          const [c0, , a] = EDGES[e];
+          const hh = edgeHit(i + (c0 & 1), j + ((c0 >> 1) & 1), k + ((c0 >> 2) & 1), a, k);
+          hits.push(hh); cx += hh[0]; cy += hh[1]; cz += hh[2];
+        }
+        cx /= hits.length; cy /= hits.length; cz /= hits.length;
+        let a00 = 0.05, a01 = 0, a02 = 0, a11 = 0.05, a12 = 0, a22 = 0.05, b0 = 0, b1 = 0, b2 = 0;
+        for(const e of hits){
+          const nx = e[3], ny = e[4], nz = e[5], d = (nx*(e[0] - cx) + ny*(e[1] - cy) + nz*(e[2] - cz))/h;
+          a00 += nx*nx; a01 += nx*ny; a02 += nx*nz; a11 += ny*ny; a12 += ny*nz; a22 += nz*nz;
+          b0 += nx*d; b1 += ny*d; b2 += nz*d;
+        }
+        const det = a00*(a11*a22 - a12*a12) - a01*(a01*a22 - a12*a02) + a02*(a01*a12 - a11*a02);
+        let x = cx, y = cy, z = cz;
+        if(Math.abs(det) > 1e-12){
+          x += h*(b0*(a11*a22 - a12*a12) - a01*(b1*a22 - a12*b2) + a02*(b1*a12 - a11*b2))/det;
+          y += h*(a00*(b1*a22 - a12*b2) - b0*(a01*a22 - a12*a02) + a02*(a01*b2 - b1*a02))/det;
+          z += h*(a00*(a11*b2 - b1*a12) - a01*(a01*b2 - b1*a02) + b0*(a01*a12 - a11*a02))/det;
+        }
+        const lo = -H - 0.1*h;                          // keep the vertex in (or just around) its own cell
+        x = Math.min(Math.max(x, lo + i*h), lo + (i + 1.2)*h);
+        y = Math.min(Math.max(y, lo + j*h), lo + (j + 1.2)*h);
+        z = Math.min(Math.max(z, lo + k*h), lo + (k + 1.2)*h);
+        F(x, y, z);
+        const vi = pts.length/3;
+        pts.push(x, y, z); vm.push(groupOf(LAST_MAT));
+        for(const e of list) slot[e] = vi;
+      }
+      cellV.set(id, slot);
+    }
+    cur = next; next = new Map();
+    if(performance.now() - tp > 40){ await progress(0.45 + 0.45*(k + 1)/N); tp = performance.now(); }
+  }
+  // 3. one quad per sign-changing grid edge, joining the four cells around it
+  const tris = [];
+  const quad = (a, b, c, d, out) => {
+    if(a === undefined || b === undefined || c === undefined || d === undefined || a < 0 || b < 0 || c < 0 || d < 0) return;
+    if(out) tris.push(a, b, c, a, c, d); else tris.push(a, c, b, a, d, c);
+  };
+  // vertex of cell (ci,cj,ck) that owns the grid edge starting at (gi,gj,gk) along axis a
+  const cv = (ci, cj, ck, gi, gj, gk, a) => {
+    const s = cellV.get((ck*P + cj)*P + ci);
+    return s ? s[EIDX[((gi - ci) | ((gj - cj) << 1) | ((gk - ck) << 2))*3 + a]] : undefined;
+  };
+  for(let k = 0; k < N; k++) for(let j = 0; j < N; j++) for(let i = 0; i < N; i++){
+    const id = (k*P + j)*P + i, in0 = V[id] < 0;
+    if(j > 0 && k > 0 && in0 !== (V[id + 1] < 0))
+      quad(cv(i, j - 1, k - 1, i, j, k, 0), cv(i, j, k - 1, i, j, k, 0), cv(i, j, k, i, j, k, 0), cv(i, j - 1, k, i, j, k, 0), in0);
+    if(i > 0 && k > 0 && in0 !== (V[id + P] < 0))
+      quad(cv(i - 1, j, k - 1, i, j, k, 1), cv(i - 1, j, k, i, j, k, 1), cv(i, j, k, i, j, k, 1), cv(i, j, k - 1, i, j, k, 1), in0);
+    if(i > 0 && j > 0 && in0 !== (V[id + PP] < 0))
+      quad(cv(i - 1, j - 1, k, i, j, k, 2), cv(i, j - 1, k, i, j, k, 2), cv(i, j, k, i, j, k, 2), cv(i - 1, j, k, i, j, k, 2), in0);
+  }
+  await progress(0.97);
+  // 4. to world space (compression, scale), then to millimetres with the base at y = 0
+  const kk = 1 - state.compress, os = 1.42/(1.43*g.hullR), pos = new Float32Array(pts.length);
+  let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  for(let v = 0; v < pts.length; v += 3){
+    const w = [pts[v]*os, pts[v + 1]*kk*os, pts[v + 2]*os];
+    for(let c = 0; c < 3; c++){ pos[v + c] = w[c]; mn[c] = Math.min(mn[c], w[c]); mx[c] = Math.max(mx[c], w[c]); }
+  }
+  const sc = exportState.size/Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
+  for(let v = 0; v < pos.length; v += 3){
+    pos[v] = (pos[v] - (mn[0] + mx[0])*0.5)*sc;
+    pos[v + 1] = (pos[v + 1] - mn[1])*sc;
+    pos[v + 2] = (pos[v + 2] - (mn[2] + mx[2])*0.5)*sc;
+  }
+  const T = new Uint32Array(tris), vmat = Uint8Array.from(vm), tmat = new Uint8Array(T.length/3);
+  for(let t = 0; t < tmat.length; t++){
+    const a = vmat[T[3*t]], b = vmat[T[3*t + 1]], c = vmat[T[3*t + 2]];
+    tmat[t] = (b === c && b !== a) ? b : a;
+  }
+  return { pos, tris: T, vmat, tmat };
+}
+
+const enc = s => new TextEncoder().encode(s);
+function writeSTL(m){                                 // binary, Z-up, millimetres
+  const n = m.tris.length/3, dv = new DataView(new ArrayBuffer(84 + 50*n));
+  const head = enc("Tesseract seed " + state.seed + ", units mm");
+  for(let i = 0; i < Math.min(80, head.length); i++) dv.setUint8(i, head[i]);
+  dv.setUint32(80, n, true);
+  const P = m.pos, at = (i) => [P[3*i], -P[3*i + 2], P[3*i + 1]];
+  let o = 84;
+  for(let t = 0; t < n; t++){
+    const a = at(m.tris[3*t]), b = at(m.tris[3*t + 1]), c = at(m.tris[3*t + 2]);
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy*vz - uz*vy, ny = uz*vx - ux*vz, nz = ux*vy - uy*vx; const l = Math.hypot(nx, ny, nz) || 1;
+    for(const val of [nx/l, ny/l, nz/l, ...a, ...b, ...c]){ dv.setFloat32(o, val, true); o += 4; }
+    dv.setUint16(o, 0, true); o += 2;
+  }
+  return [{ name:"tesseract-" + state.seed + ".stl", data:new Uint8Array(dv.buffer) }];
+}
+function writeOBJ(m){                                 // Y-up, millimetres, one group per material
+  const M = materialDefs(), L = ["# Tesseract seed " + state.seed + ", units mm", "mtllib tesseract-" + state.seed + ".mtl", "o Tesseract"];
+  for(let v = 0; v < m.pos.length; v += 3) L.push("v " + m.pos[v].toFixed(4) + " " + m.pos[v + 1].toFixed(4) + " " + m.pos[v + 2].toFixed(4));
+  for(const gid of [1, 2, 3, 4, 5, 6]){
+    let any = false;
+    for(let t = 0; t < m.tmat.length; t++){
+      if(m.tmat[t] !== gid) continue;
+      if(!any){ L.push("usemtl " + M[gid].name); any = true; }
+      L.push("f " + (m.tris[3*t] + 1) + " " + (m.tris[3*t + 1] + 1) + " " + (m.tris[3*t + 2] + 1));
+    }
+  }
+  let mtl = "";
+  for(const gid of [1, 2, 3, 4, 5, 6]){
+    const d = M[gid], s = d.color.map(toSRGB).map(c => c.toFixed(4)).join(" ");
+    mtl += "newmtl " + d.name + "\nKd " + s + "\nKs " + (d.metal ? s : "0.04 0.04 0.04") + "\nNs " + Math.round(1000*(1 - d.rough)*(1 - d.rough)) +
+           "\nPr " + d.rough + "\nPm " + d.metal + "\nillum 2\n\n";
+  }
+  return [{ name:"tesseract-" + state.seed + ".obj", data:enc(L.join("\n") + "\n") }, { name:"tesseract-" + state.seed + ".mtl", data:enc(mtl) }];
+}
+function writePLY(m){                                 // binary, vertex colours by material
+  const M = materialDefs(), nv = m.pos.length/3, nt = m.tris.length/3;
+  const head = enc("ply\nformat binary_little_endian 1.0\ncomment Tesseract seed " + state.seed + ", units mm\nelement vertex " + nv +
+    "\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face " + nt +
+    "\nproperty list uchar int vertex_indices\nend_header\n");
+  const buf = new Uint8Array(head.length + nv*15 + nt*13), dv = new DataView(buf.buffer);
+  buf.set(head); let o = head.length;
+  for(let v = 0; v < nv; v++){
+    dv.setFloat32(o, m.pos[3*v], true); dv.setFloat32(o + 4, m.pos[3*v + 1], true); dv.setFloat32(o + 8, m.pos[3*v + 2], true);
+    const c = M[m.vmat[v]] ? M[m.vmat[v]].color : [0.5, 0.5, 0.5];
+    for(let k = 0; k < 3; k++) dv.setUint8(o + 12 + k, Math.round(255*toSRGB(c[k])));
+    o += 15;
+  }
+  for(let t = 0; t < nt; t++){
+    dv.setUint8(o, 3); dv.setInt32(o + 1, m.tris[3*t], true); dv.setInt32(o + 5, m.tris[3*t + 1], true); dv.setInt32(o + 9, m.tris[3*t + 2], true);
+    o += 13;
+  }
+  return [{ name:"tesseract-" + state.seed + ".ply", data:buf }];
+}
+function writeGLB(m){                                 // glTF 2.0 binary, PBR materials, metres, flat shaded
+  const M = materialDefs(), nv = m.pos.length/3;
+  const P = new Float32Array(m.pos.length);
+  const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+  for(let i = 0; i < m.pos.length; i++){ P[i] = m.pos[i]/1000; mn[i % 3] = Math.min(mn[i % 3], P[i]); mx[i % 3] = Math.max(mx[i % 3], P[i]); }
+  const groups = [];
+  for(const gid of [1, 2, 3, 4, 5, 6]){
+    let c = 0; for(let t = 0; t < m.tmat.length; t++) if(m.tmat[t] === gid) c++;
+    if(!c) continue;
+    const idx = new Uint32Array(c*3); let o = 0;
+    for(let t = 0; t < m.tmat.length; t++) if(m.tmat[t] === gid){ idx[o++] = m.tris[3*t]; idx[o++] = m.tris[3*t + 1]; idx[o++] = m.tris[3*t + 2]; }
+    groups.push({ gid, idx });
+  }
+  const views = [{ buffer:0, byteOffset:0, byteLength:P.byteLength, target:34962 }];
+  const accessors = [{ bufferView:0, componentType:5126, count:nv, type:"VEC3", min:mn, max:mx }];
+  let off = P.byteLength;
+  groups.forEach((g, i) => {
+    views.push({ buffer:0, byteOffset:off, byteLength:g.idx.byteLength, target:34963 });
+    accessors.push({ bufferView:i + 1, componentType:5125, count:g.idx.length, type:"SCALAR" });
+    off += g.idx.byteLength;
+  });
+  const json = {
+    asset:{ version:"2.0", generator:"Tesseract" }, scene:0, scenes:[{ nodes:[0] }],
+    nodes:[{ mesh:0, name:"Tesseract " + state.seed }],
+    meshes:[{ name:"Tesseract", primitives: groups.map((g, i) => ({ attributes:{ POSITION:0 }, indices:i + 1, material:i })) }],
+    materials: groups.map(g => { const d = M[g.gid]; return { name:d.name, pbrMetallicRoughness:{ baseColorFactor:[...d.color, 1], metallicFactor:d.metal, roughnessFactor:d.rough } }; }),
+    accessors, bufferViews:views, buffers:[{ byteLength:off }]
+  };
+  let js = enc(JSON.stringify(json));
+  const jl = Math.ceil(js.length/4)*4, bl = Math.ceil(off/4)*4;
+  const out = new Uint8Array(12 + 8 + jl + 8 + bl), dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546C67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+  dv.setUint32(12, jl, true); dv.setUint32(16, 0x4E4F534A, true);
+  out.fill(0x20, 20, 20 + jl); out.set(js, 20);
+  const b0 = 20 + jl;
+  dv.setUint32(b0, bl, true); dv.setUint32(b0 + 4, 0x004E4942, true);
+  out.set(new Uint8Array(P.buffer), b0 + 8);
+  let o = b0 + 8 + P.byteLength;
+  for(const g of groups){ out.set(new Uint8Array(g.idx.buffer), o); o += g.idx.byteLength; }
+  return [{ name:"tesseract-" + state.seed + ".glb", data:out }];
+}
+
+const CRC = (() => { const t = new Uint32Array(256); for(let n = 0; n < 256; n++){ let c = n; for(let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u){ let c = 0xFFFFFFFF; for(let i = 0; i < u.length; i++) c = CRC[(c ^ u[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zip(files){                                  // stored (uncompressed) ZIP archive
+  const parts = [], central = []; let offset = 0;
+  for(const f of files){
+    const name = enc(f.name), crc = crc32(f.data), size = f.data.length;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(12, 0x21, true);
+    h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, name.length, true);
+    parts.push(h.buffer, name, f.data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(14, 0x21, true);
+    c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+    central.push(c.buffer, name);
+    offset += 30 + name.length + size;
+  }
+  const cd = central.reduce((s, b) => s + b.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cd, true); e.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, e.buffer], { type:"application/zip" });
+}
+
+const exStatus = () => document.getElementById("exStatus");
+const setEx = s => { const el = exStatus(); if(el) el.textContent = s; };
+let exporting = false;
+// Inside claude.ai, files go through the viewer's download capability. Anywhere else
+// (GitHub Pages, a local file) the page uses an ordinary browser download.
+const standalone = !(window.claude && typeof window.claude.use === "function");
+const canSave = () => standalone || !!downloads;
+function setBusy(b){ exporting = b; document.querySelectorAll("[data-export]").forEach(el => { el.disabled = b || !canSave(); }); }
+function browserSave(filename, data){
+  const blob = data instanceof Blob ? data : new Blob([data], { type:"application/octet-stream" });
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = filename; a.style.display = "none";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function offer(filename, data){
+  if(standalone){ browserSave(filename, data); setEx("Downloaded " + filename + "."); return; }
+  if(!downloads){ setEx("Downloads aren’t available in this view."); return; }
+  try{ await downloads.save({ filename, data }); setEx("Saved " + filename + "."); }
+  catch(e){
+    const code = e && e.code;
+    setEx(code === "declined" ? "Download cancelled." : code === "rate_limited" ? "Another download prompt is open. Try again in a moment." : "The download didn’t go through" + (code ? " (" + code + ")." : "."));
+  }
+}
+async function exportImage(kind){
+  const src = showHi ? rtHi : rtLo, w = src.width, h = src.height;
+  const out = new THREE.WebGLRenderTarget(w, h, { type:THREE.UnsignedByteType, format:THREE.RGBAFormat, depthBuffer:false, stencilBuffer:false });
+  dispU.uTex.value = src.texture; dispU.uTexSize.value.set(w, h); dispU.uSharp.value = showHi ? 0.55 : 0.3;
+  renderer.setRenderTarget(out); renderer.render(dispScene, ortho);
+  const px = new Uint8Array(w*h*4);
+  renderer.readRenderTargetPixels(out, 0, 0, w, h, px);
+  renderer.setRenderTarget(null); out.dispose(); needsDisplay = true;
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(w, h);
+  for(let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y)*w*4, (h - y)*w*4), y*w*4);
+  ctx.putImageData(img, 0, 0);
+  const blob = await new Promise(r => cv.toBlob(r, kind === "png" ? "image/png" : "image/jpeg", 0.95));
+  await offer("tesseract-" + state.seed + "." + (kind === "png" ? "png" : "jpg"), blob);
+}
+async function export3D(fmt){
+  const yieldUI = p => { setEx("Meshing " + Math.round(p*100) + " % …"); return new Promise(r => setTimeout(r, 0)); };
+  const mesh = await buildMesh(MESH_N[exportState.detail], yieldUI);
+  setEx("Writing " + fmt.toUpperCase() + " (" + (mesh.tris.length/3).toLocaleString("en") + " triangles) …");
+  await new Promise(r => setTimeout(r, 0));
+  const files = fmt === "stl" ? writeSTL(mesh) : fmt === "obj" ? writeOBJ(mesh) : fmt === "ply" ? writePLY(mesh) : writeGLB(mesh);
+  // claude.ai only accepts certain file types, so 3D files travel in a .zip there.
+  // In a normal browser single files download as they are; OBJ keeps its .mtl beside it in a .zip.
+  if(standalone && files.length === 1) await offer(files[0].name, files[0].data);
+  else await offer("tesseract-" + state.seed + "-" + fmt + ".zip", zip(files));
+}
+function buildExportPanel(){
+  const fs = document.createElement("fieldset");
+  fs.innerHTML = `<legend>Export</legend>
+    <div class="row"><span class="lab">Image of the current render</span>
+      <div class="btnrow"><button type="button" class="btn small" data-export="png">PNG</button><button type="button" class="btn small" data-export="jpg">JPEG</button></div></div>
+    <div class="row" role="radiogroup" aria-label="Mesh detail"><span class="lab">Mesh detail</span><div class="seg" id="exDetail"></div></div>
+    <label class="row"><span class="lab"><span>Longest side</span><b>mm</b></span><input type="number" id="exSize" min="5" max="5000" step="1" value="100"></label>
+    <div class="row"><span class="lab" id="exMeshLabel">3D model, delivered as .zip</span>
+      <div class="btnrow"><button type="button" class="btn small" data-export="stl">STL</button><button type="button" class="btn small" data-export="obj">OBJ</button><button type="button" class="btn small" data-export="ply">PLY</button><button type="button" class="btn small" data-export="glb">GLB</button></div></div>
+    <p class="hint" id="exStatus" aria-live="polite">Checking whether downloads are available …</p>`;
+  panel.appendChild(fs);
+  const seg = fs.querySelector("#exDetail");
+  [["draft", "Draft"], ["fine", "Fine"], ["ultra", "Ultra"]].forEach(([v, t]) => {
+    const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("span");
+    i.type = "radio"; i.name = "exDetail"; i.value = v; i.checked = exportState.detail === v;
+    i.addEventListener("change", () => { exportState.detail = v; });
+    s.textContent = t; l.append(i, s); seg.appendChild(l);
+  });
+  fs.querySelector("#exSize").addEventListener("change", e => {
+    const v = parseFloat(e.target.value);
+    exportState.size = Number.isFinite(v) && v > 0 ? v : 100; e.target.value = exportState.size;
+  });
+  fs.querySelectorAll("[data-export]").forEach(b => b.addEventListener("click", async () => {
+    if(exporting) return;
+    setBusy(true);
+    try{
+      const k = b.dataset.export;
+      if(k === "png" || k === "jpg"){ setEx("Preparing image …"); await exportImage(k); }
+      else await export3D(k);
+    } catch(err){ setEx("Export failed: " + (err && err.message ? err.message : String(err))); }
+    finally{ setBusy(false); }
+  }));
+  if(standalone) fs.querySelector("#exMeshLabel").textContent = "3D model (OBJ comes as .zip with its .mtl)";
+  setBusy(true);
+  const ready = standalone ? Promise.resolve(null) : window.claude.use("downloads");
+  ready.then(d => { downloads = d; setBusy(false); setEx(canSave() ? "Images save at the current render resolution. Meshes include holes, damage and bending; surface textures stay in the render." : "Downloads aren’t available in this view."); })
+       .catch(() => { downloads = null; setBusy(false); setEx("Downloads aren’t available in this view."); });
+}
+buildExportPanel();
+
+/* ---------- Start ---------- */
+applyMaterial();
+build();
+resize();
+updateCamera();
+requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
