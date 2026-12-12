@@ -6,7 +6,7 @@ Everything runs in one HTML file in the browser. There is no build step and no s
 
 ![A Tesseract form, seed 7777](docs/screenshot.png)
 
-**[Open Tesseract](https://YOUR-USERNAME.github.io/tesseract/)**
+**[Open Tesseract](https://chrisspatschek-sudo.github.io/tesseract/)**
 
 ## Features
 
